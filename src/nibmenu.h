@@ -73,6 +73,7 @@ NibMenuResult nibmenu_touch(float x, float y);
  * screen, 240 x 160, bytes R, G, B, X): RGBA, valid until the next call. */
 const uint8_t* nibmenu_render(int* w, int* h);
 const uint8_t* nibmenu_render_top(const uint32_t* game, int* w, int* h);
+const uint8_t* nibmenu_render_saving(const uint32_t* game, bool resume, int* w, int* h);
 /* A short line in the hint's place for a few seconds ("Saved to slot 3"). */
 void nibmenu_message(const char* text);
 /* The slot Save state and Load state go to: GBA DS's own menu's, kept the same. */

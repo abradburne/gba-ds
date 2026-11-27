@@ -7093,6 +7093,15 @@ static void nib_draw(void) {
 		nib_draw_picture(other, 1, top, w, h);
 	}
 }
+static void nib_draw_saving(bool resume) {
+	int scr = ui_other_screen();
+	if (scr < 0 || scr >= nScreens) scr = 0;
+	int w = 0, h = 0;
+	const uint8_t* top = nibmenu_render_saving(lastShown ? lastShown : emu.fb, resume, &w, &h);
+	if (!top) return;
+	nib_draw_picture(scr, 1, top, w, h);
+	SDL_RenderPresent(views[screens[scr].view].ren);
+}
 /* What the menu asked for, done as GBA DS's own menu does it: true when the
  * session ends (*exitTo set). */
 static bool nib_act(NibMenuResult r, enum GameExit* exitTo) {
@@ -8456,6 +8465,9 @@ enum GameExit game_run(Config* c, const char* rom, bool fromLibrary) {
 		char out[200];
 		bug_finish(noteOpen ? noteText : "", out, sizeof(out));
 		noteOpen = false;
+	}
+	if (nib_wanted() && !noPace) {
+		nib_draw_saving(cfg->autoSave);
 	}
 	auto_save();
 	nib_textures_free();

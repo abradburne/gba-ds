@@ -20,6 +20,9 @@ NibMenuResult nibmenu_touch(float x, float y) {
 }
 const uint8_t* nibmenu_render(int* w, int* h) { return *w = *h = 0, NULL; }
 const uint8_t* nibmenu_render_top(const uint32_t* game, int* w, int* h) { return (void) game, *w = *h = 0, NULL; }
+const uint8_t* nibmenu_render_saving(const uint32_t* game, bool resume, int* w, int* h) {
+	return (void) game, (void) resume, *w = *h = 0, NULL;
+}
 void nibmenu_message(const char* text) { (void) text; }
 
 #else
@@ -581,6 +584,25 @@ const uint8_t* nibmenu_render_top(const uint32_t* game, int* w, int* h) {
 		gameRgba[i * 4 + 3] = 255;
 	}
 	return nib_top_paused(m, gameRgba, GBA_W, GBA_H, "Paused", title(), w, h);
+}
+
+const uint8_t* nibmenu_render_saving(const uint32_t* game, bool resume, int* w, int* h) {
+	if (!m) m = nib_menu_new();
+	if (!m) return *w = *h = 0, NULL;
+	const uint8_t* pic = NULL;
+	int gw = 0, gh = 0;
+	if (game) {
+		for (int i = 0; i < GBA_W * GBA_H; ++i) {
+			uint32_t c = game[i];
+			memcpy(gameRgba + i * 4, &c, 3);
+			gameRgba[i * 4 + 3] = 255;
+		}
+		pic = gameRgba;
+		gw = GBA_W;
+		gh = GBA_H;
+	}
+	const char* status = resume ? "Saving your place\xe2\x80\xa6" : "Saving\xe2\x80\xa6";
+	return nib_top_saving(m, pic, gw, gh, title(), status, w, h);
 }
 
 /* The slot Save state and Load state use: GBA DS's own menu's (game.c keeps
