@@ -1,18 +1,52 @@
+#include <limits.h>
 #include "ui.h"
+#include "trace.h"
+
 #include "android.h"
 #include "brand.h"
+#include "drmlease.h"
 #include "font.h"
 #include "textfont.h"
+#include "fonts_data.h"
 #include "logo.h"
+#include "rgba.h"
 #include "paths.h"
+#include "upscale.h"
 #include "profiles.h"
+#include "emu.h"
+#include "i18n.h"
 
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <ctype.h>
 #include <string.h>
 #include <unistd.h>
+#include <dirent.h>
+#include <strings.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <time.h>
+#ifdef __ANDROID__
+#include <sys/system_properties.h> /* (deviceKeys: the model) */
+#endif
+
+/* the left stick presses the D-pad (issue #57): game.c turns it off for a game
+ * with left_stick_dpad = 0, and on again for its menus and the game list */
+static bool stickDpad = true;
+void ui_stick_dpad(bool on) {
+	stickDpad = on;
+}
+
+/* Retained views (below): Android's, and a leased panel's on Linux */
+#if defined(__ANDROID__) || defined(GBADS_DRM_LEASE)
+#define UI_RETAINED 1
+#else
+#define UI_RETAINED 0
+#endif
 
 View views[2];
 int nViews;
@@ -45,6 +79,19 @@ static bool padUserMapped[8]; /* its mapping came from the button mapper (contro
 static char userGuids[16][40]; /* the controllers.txt GUIDs */
 static int nUserGuids;
 static SDL_Joystick* rawJoys[8];
+/* Controller buttons pressed since the last read (ui_read_buttons): a press let
+ * go of before the next frame still counts for one frame (issue #36: taps lost
+ * while the screen was held up) */
+static bool padTap[8][SDL_CONTROLLER_BUTTON_MAX];
+#ifdef __ANDROID__
+/* the sticks' presses seen as raw buttons 7 / 8 (L3 / R3): pressed since the
+ * last read, and when (ui_read_buttons, the SDL_JOYBUTTON events) */
+static bool rawStickTap[2];
+static Uint32 rawStickDownAt[2];
+/* per pad: read raw button 7 / 8 as L3 / R3 (its mapping has no L3 / R3 and
+ * nothing else on that button: update_user_mapped) */
+static bool padStickRaw[8][2];
+#endif
 static bool debug;
 #ifdef __ANDROID__
 static int lastTouchScreen = -1; /* the screen touches came from (Android: either display may have the panel) */
@@ -79,6 +126,8 @@ typedef struct {
 static ScriptLine* script;
 static int scriptLen, scriptPos;
 static uint32_t scriptBtns;
+static void raw_push(int kind, SDL_JoystickID which, int index, int value);
+static bool scriptKeys[SDL_NUM_SCANCODES]; /* input scripts' KEY:n */
 #ifdef __wasi__
 /* The web player's buttons, held now: bit i is button i of ui.h's list
  * (B_A, B_B, B_X...), whatever key or controller the player mapped to it */
@@ -92,6 +141,9 @@ static float tapX, tapY;
 /* SWIPE:x0,y0,x1,y1 (fractions of the window): down, 4 moves a tick apart, up */
 static float swipe[4];
 static int swipeStep = -1;
+/* DRAG:x,y puts a finger down and leaves it there, MOVE:x,y moves it, LIFT lifts it (WarioWare: Twisted!'s dial) */
+static float dragX, dragY;
+static bool dragDown;
 static char pendingShot[160];
 static char pendingLoad[160]; /* LOAD:file in an input script (regression tests) */
 
@@ -100,7 +152,7 @@ static void script_virtual_pad(void);
 
 static uint32_t parse_btns(const char* s) {
 	static const char* names[B_COUNT] = { "A", "B", "X", "Y", "START", "SELECT", "HOME", "L", "R", "L2", "R2", "L3",
-		                                  "UP", "DOWN", "LEFT", "RIGHT", "BACK" };
+		                                  "UP", "DOWN", "LEFT", "RIGHT", "R3", "BACK" };
 	uint32_t m = 0;
 	char buf[128];
 	snprintf(buf, sizeof(buf), "%s", s);
@@ -111,6 +163,18 @@ static uint32_t parse_btns(const char* s) {
 	}
 	return m;
 }
+
+#ifdef GBADS_BENCH
+/* A new script from tick 0 (the test bench's next job). */
+void ui_script_restart(const char* path) {
+	free(script);
+	script = NULL;
+	scriptLen = scriptPos = 0;
+	scriptBtns = 0;
+	ticks = 0;
+	ui_load_script(path);
+}
+#endif
 
 void ui_load_script(const char* path) {
 	FILE* f = fopen(path, "r");
@@ -123,13 +187,15 @@ void ui_load_script(const char* path) {
 		long t;
 		char what[160];
 		if (line[0] == '#' || sscanf(line, "%ld %159s", &t, what) != 2) continue;
-		script = realloc(script, sizeof(*script) * (scriptLen + 1));
+		ScriptLine* grown = realloc(script, sizeof(*script) * (scriptLen + 1));
+		if (!grown) break;
+		script = grown;
 		ScriptLine* s = &script[scriptLen++];
 		s->tick = t;
 		s->btns = 0;
 		s->action[0] = 0;
-		if (!strncmp(what, "TAP:", 4) || !strncmp(what, "SWIPE:", 6) || !strncmp(what, "SHOT:", 5) || !strncmp(what, "LOAD:", 5) || !strcmp(what, "QUIT") ||
-		    !strncmp(what, "JOY", 3)) {
+		if (!strncmp(what, "TAP:", 4) || !strncmp(what, "SWIPE:", 6) || !strncmp(what, "DRAG:", 5) || !strncmp(what, "MOVE:", 5) || !strcmp(what, "LIFT") || !strncmp(what, "SHOT:", 5) || !strncmp(what, "LOAD:", 5) || !strcmp(what, "QUIT") ||
+		    !strncmp(what, "JOY", 3) || !strncmp(what, "KEY:", 4)) {
 			snprintf(s->action, sizeof(s->action), "%s", what);
 		} else {
 			s->btns = parse_btns(what);
@@ -145,6 +211,8 @@ void ui_load_script(const char* path) {
  * hit areas are worked out as it's drawn). The game, map and HUD
  * pictures are still made every frame; only the screens aren't put
  * together. */
+bool ui_scripted(void) { return scriptLen > 0; }
+
 bool ui_script_quiet(void) {
 	static int on = -1;
 	if (on < 0) on = getenv("GBADS_DRAW_SHOTS_ONLY") != NULL;
@@ -196,6 +264,13 @@ static void run_script(void) {
 				push_finger(SDL_FINGERDOWN, swipe[0], swipe[1]);
 				swipeStep = 0;
 			}
+		} else if (!strncmp(s->action, "DRAG:", 5)) {
+			if (sscanf(s->action + 5, "%f,%f", &dragX, &dragY) == 2) push_finger(SDL_FINGERDOWN, dragX, dragY), dragDown = true;
+		} else if (!strncmp(s->action, "MOVE:", 5)) {
+			if (dragDown && sscanf(s->action + 5, "%f,%f", &dragX, &dragY) == 2) push_finger(SDL_FINGERMOTION, dragX, dragY);
+		} else if (!strcmp(s->action, "LIFT")) {
+			if (dragDown) push_finger(SDL_FINGERUP, dragX, dragY);
+			dragDown = false;
 		} else if (!strncmp(s->action, "SHOT:", 5)) {
 			snprintf(pendingShot, sizeof(pendingShot), "%s", s->action + 5);
 		} else if (!strncmp(s->action, "LOAD:", 5)) {
@@ -204,6 +279,14 @@ static void run_script(void) {
 			uiQuit = 1;
 		} else if (!strncmp(s->action, "JOY", 3)) {
 			script_joy(s->action);
+		} else if (!strncmp(s->action, "KEY:", 4)) {
+			/* a key by scancode, held until KEY:- (the button mapper's keys, issue #87) */
+			int sc;
+			if (!strcmp(s->action, "KEY:-")) memset(scriptKeys, 0, sizeof(scriptKeys));
+			else if (sscanf(s->action + 4, "%d", &sc) == 1 && sc > 0 && sc < SDL_NUM_SCANCODES) {
+				if (!scriptKeys[sc]) raw_push('k', -1, sc, 1);
+				scriptKeys[sc] = true;
+			}
 		} else {
 			scriptBtns = s->btns;
 		}
@@ -259,7 +342,22 @@ static bool create_view(View* v, int display, const char* title, bool fullscreen
 	return true;
 }
 
+/* A view with no window, drawn by a software renderer into its own
+ * surface (Android's software second screen, a leased panel's picture). */
+static bool create_software_view(View* v, int w, int h, Uint32 format) {
+	v->offwin = v->retained = true;
+	v->surf = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, format);
+	v->ren = v->surf ? SDL_CreateSoftwareRenderer(v->surf) : NULL;
+	if (!v->ren) {
+		fprintf(stderr, "second screen renderer: %s\n", SDL_GetError());
+		return false;
+	}
+	SDL_SetRenderDrawBlendMode(v->ren, SDL_BLENDMODE_BLEND);
+	return true;
+}
+
 static void open_pads(void);
+static void check_flip_pad(void);
 
 /* ------------------------------------------------------- raw input */
 
@@ -320,12 +418,147 @@ static void update_user_mapped(void) {
 		for (int k = 0; k < nUserGuids; ++k) {
 			if (!strcmp(userGuids[k], guid)) padUserMapped[i] = true;
 		}
+#ifdef __ANDROID__
+		/* SDL numbers Android's THUMBL / THUMBR keys 7 / 8 whoever made the
+		 * mapping, so a mapping without L3 / R3 (SDL's own, built from the
+		 * keys the device says it has, or one made with Map Buttons before
+		 * it asked for R3) gets them from those buttons, unless the
+		 * mapping uses that button for something else */
+		for (int st = 0; st < 2; ++st) {
+			int want = SDL_CONTROLLER_BUTTON_LEFTSTICK + st;
+			bool was = padStickRaw[i][st];
+			padStickRaw[i][st] = false;
+			if (SDL_GameControllerGetBindForButton(pads[i], want).bindType != SDL_CONTROLLER_BINDTYPE_NONE) continue;
+			const char* usedBy = NULL;
+			for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX && !usedBy; ++b) {
+				SDL_GameControllerButtonBind bb = SDL_GameControllerGetBindForButton(pads[i], b);
+				if (bb.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON && bb.value.button == want) usedBy = SDL_GameControllerGetStringForButton(b);
+			}
+			for (int a = 0; a < SDL_CONTROLLER_AXIS_MAX && !usedBy; ++a) {
+				SDL_GameControllerButtonBind ab = SDL_GameControllerGetBindForAxis(pads[i], a);
+				if (ab.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON && ab.value.button == want) usedBy = SDL_GameControllerGetStringForAxis(a);
+			}
+			padStickRaw[i][st] = !usedBy;
+			static bool toldUsed[8][2];
+			if (padStickRaw[i][st] != was || (usedBy && !toldUsed[i][st])) {
+				toldUsed[i][st] = usedBy != NULL;
+				if (usedBy) fprintf(stderr, "controller %d: no %s in its mapping, and raw button %d is its %s: no %s\n", i, st ? "R3" : "L3", want, usedBy, st ? "R3" : "L3");
+				else fprintf(stderr, "controller %d: no %s in its mapping (%s): read from raw button %d\n", i, st ? "R3" : "L3",
+				             padUserMapped[i] ? "made with Map Buttons" : "SDL's own", want);
+			}
+		}
+#endif
 	}
 }
 
 void ui_reopen_pads(void) {
 	open_pads();
 	update_user_mapped(); /* (an open controller's mapping changes in place) */
+}
+
+/* Keyboard keys set with the button mapper (issue #87: a phone's keypad,
+ * such as the CAT S22 Flip's, arrives as keys, not as a controller), kept in
+ * <state_dir>/keys.txt as "name = scancode" lines, the names a controller
+ * mapping's (dpup, b, start, lefttrigger...). Each counts as that controller
+ * button, so it goes through the same A / B swap as a controller's. A key
+ * set here no longer does what the built-in keys give it (Return: Start). */
+#define KEYMAP_MAX 32
+static struct {
+	int sc;
+	int btn; /* an SDL_GameControllerButton, or KEY_L2 / KEY_R2 */
+} keyMap[KEYMAP_MAX];
+static int nKeyMap;
+enum { KEY_L2 = 1000, KEY_R2 };
+
+void ui_key_file(char* out, size_t n) {
+	snprintf(out, n, "%s/keys.txt", cfg->stateDir);
+}
+
+int ui_key_button(const char* name) {
+	if (!strcmp(name, "lefttrigger")) return KEY_L2;
+	if (!strcmp(name, "righttrigger")) return KEY_R2;
+	SDL_GameControllerButton b = SDL_GameControllerGetButtonFromString(name);
+	return b == SDL_CONTROLLER_BUTTON_INVALID ? -1 : (int) b;
+}
+
+/* one "name = scancode" binding (keys.txt's lines, deviceKeys' words) */
+static void key_bind(const char* name, int sc) {
+	int btn = ui_key_button(name);
+	if (nKeyMap >= KEYMAP_MAX || btn < 0 || sc <= 0 || sc >= SDL_NUM_SCANCODES) return;
+	keyMap[nKeyMap].sc = sc;
+	keyMap[nKeyMap].btn = btn;
+	++nKeyMap;
+}
+
+/* Devices whose keypad has keys built in, used while there's no keys.txt
+ * (Map Buttons writes one, which then wins): by Android's ro.product.model
+ * (GBADS_KEYS_MODEL stands in for it in tests). The D-pad's arrows are the
+ * built-in keys already. */
+static const struct {
+	const char* model;
+	const char* keys;
+} deviceKeys[] = {
+	/* HW-14: the CAT S22 Flip's keypad, the player's layout (issue #87):
+	 * A 3, B 1, X 2, Y 5, L 4, R 6, L2 7, R2 9, Select 8, Start 0 */
+	{ "S22 FLIP", "b=32 a=30 x=31 y=34 leftshoulder=33 rightshoulder=35 lefttrigger=36 righttrigger=38 back=37 start=39" },
+};
+
+static void device_keys(void) {
+	char model[96] = "";
+	if (getenv("GBADS_KEYS_MODEL")) snprintf(model, sizeof(model), "%s", getenv("GBADS_KEYS_MODEL"));
+#ifdef __ANDROID__
+	else __system_property_get("ro.product.model", model);
+#endif
+	for (size_t d = 0; model[0] && d < SDL_arraysize(deviceKeys); ++d) {
+		if (SDL_strcasecmp(model, deviceKeys[d].model)) continue;
+		const char* p = deviceKeys[d].keys;
+		char name[32];
+		int sc, n;
+		while (sscanf(p, " %31[a-z0-9]=%d%n", name, &sc, &n) == 2) key_bind(name, sc), p += n;
+		fprintf(stderr, "keyboard keys: built in for %s (%d set; Map Buttons replaces them)\n", model, nKeyMap);
+		return;
+	}
+}
+
+void ui_load_keys(void) {
+	nKeyMap = 0;
+	char path[600];
+	ui_key_file(path, sizeof(path));
+	FILE* f = fopen(path, "r");
+	if (!f) {
+		device_keys();
+		return;
+	}
+	char line[256];
+	while (fgets(line, sizeof(line), f)) {
+		char name[32];
+		int sc;
+		if (line[0] == '#' || sscanf(line, " %31[a-z0-9] = %d", name, &sc) != 2) continue;
+		key_bind(name, sc);
+	}
+	fclose(f);
+	fprintf(stderr, "keyboard keys: %s (%d set)\n", path, nKeyMap);
+}
+
+static bool key_down(const Uint8* k, int sc) {
+	return k[sc] || scriptKeys[sc];
+}
+
+bool ui_keys_held(void) {
+	int n;
+	const Uint8* k = SDL_GetKeyboardState(&n);
+	for (int i = 1; i < n && i < SDL_NUM_SCANCODES; ++i) {
+		if (key_down(k, i)) return true;
+	}
+	return false;
+}
+
+/* a built-in key, unless the player set that key to something */
+static bool builtin_key(const Uint8* k, int sc) {
+	for (int i = 0; i < nKeyMap; ++i) {
+		if (keyMap[i].sc == sc) return false;
+	}
+	return key_down(k, sc);
 }
 
 /* Input scripts can press a virtual controller's raw inputs (testing the
@@ -360,12 +593,116 @@ static void script_joy(const char* a) {
 	}
 }
 
+/* Rumble (issue #83). The motor is the controller's own when it has one (an external pad), else the
+ * device's (the RG DS Plus's vibration motor shows up as a force-feedback input device of its own,
+ * which SDL lists as a haptic device). ui_rumble(level) is called every frame with how hard the
+ * game wants it (0..1), times the player's strength; it only talks to the motor when the level
+ * moves a step or the last request is about to run out, so it isn't an ioctl a frame. */
+static SDL_Haptic* rumbleHaptic;
+static bool rumbleHapticTried;
+static float rumbleSent;     /* the level the motor was last asked for */
+static Uint32 rumbleSentAt;  /* when (SDL_GetTicks) */
+static bool rumbleOnPad;     /* the last request went to a controller */
+
+static void rumble_haptic_open(void) {
+	if (rumbleHapticTried) return;
+	rumbleHapticTried = true;
+#ifndef __wasi__
+	if (SDL_InitSubSystem(SDL_INIT_HAPTIC) != 0) {
+		fprintf(stderr, "rumble: no haptic support (%s)\n", SDL_GetError());
+		return;
+	}
+	int n = SDL_NumHaptics();
+	for (int i = 0; i < n; ++i) {
+		SDL_Haptic* h = SDL_HapticOpen(i);
+		if (!h) {
+			fprintf(stderr, "rumble: haptic %d (%s): can't open (%s)\n", i, SDL_HapticName(i), SDL_GetError());
+			continue;
+		}
+		bool ok = SDL_HapticRumbleSupported(h) && SDL_HapticRumbleInit(h) == 0;
+		fprintf(stderr, "rumble: haptic %d (%s): %s\n", i, SDL_HapticName(i), ok ? "usable" : "no rumble");
+		if (ok && !rumbleHaptic) rumbleHaptic = h;
+		else SDL_HapticClose(h);
+	}
+	if (!rumbleHaptic) fprintf(stderr, "rumble: no haptic motor found (%d device%s)\n", n, n == 1 ? "" : "s");
+#endif
+}
+
+/* One request to whichever motor there is, for ms. */
+static bool rumble_send(float level, Uint32 ms) {
+	bool onPad = false;
+#ifndef __wasi__
+	if (level > 0) {
+		Uint16 v = (Uint16) (level * 65535.0f);
+		for (int i = 0; i < 8; ++i)
+			if (pads[i] && SDL_GameControllerRumble(pads[i], v, v, ms) == 0) onPad = true;
+	} else {
+		for (int i = 0; i < 8; ++i) if (pads[i] && rumbleOnPad) SDL_GameControllerRumble(pads[i], 0, 0, 0);
+	}
+	if (!onPad) {
+		rumble_haptic_open();
+		if (rumbleHaptic) {
+			if (level > 0) SDL_HapticRumblePlay(rumbleHaptic, level, ms);
+			else SDL_HapticRumbleStop(rumbleHaptic);
+		}
+	} else if (rumbleHaptic) {
+		SDL_HapticRumbleStop(rumbleHaptic);
+	}
+#else
+	(void) level, (void) ms;
+#endif
+	rumbleOnPad = onPad;
+	return onPad;
+}
+
+void ui_rumble(float level) {
+	if (level < 0) level = 0;
+	if (level > 1) level = 1;
+	level = floorf(level * 20.0f + 0.5f) / 20.0f; /* steps of 5 % */
+	Uint32 now = SDL_GetTicks();
+	if ((int) (now - rumbleSentAt) < 0) return; /* a pulse is still running */
+	if (level == rumbleSent && (level == 0 || now - rumbleSentAt < 60)) return;
+	rumbleSent = level;
+	rumbleSentAt = now;
+	if (level > 0 || rumbleOnPad || rumbleHaptic) rumble_send(level, 120); /* (each request runs out by itself if we stop asking) */
+}
+
+void ui_rumble_pulse(float level, int ms) {
+	rumble_send(level, (Uint32) ms);
+	rumbleSent = level;
+	rumbleSentAt = SDL_GetTicks() + (Uint32) ms; /* (the next ui_rumble doesn't cut it short) */
+}
+
+/* A controller that folds over the bottom of a phone held upright (8BitDo's
+ * FlipPad, issue #107): with pad_cover = auto, the screens are kept above it
+ * while one is plugged in. Known by its name; GBADS_TEST_PAD names a pretend
+ * one (tests). */
+static bool flipPadIn;
+
+static bool flip_pad_name(const char* name) {
+	if (!name) return false;
+	char low[128];
+	size_t n = 0;
+	for (; name[n] && n < sizeof(low) - 1; ++n) low[n] = (char) tolower((unsigned char) name[n]);
+	low[n] = 0;
+	return strstr(low, "flippad") || strstr(low, "flip pad");
+}
+
+static void check_flip_pad(void) {
+	bool in = flip_pad_name(getenv("GBADS_TEST_PAD"));
+	for (int i = 0; i < SDL_NumJoysticks() && !in; ++i) in = flip_pad_name(SDL_JoystickNameForIndex(i));
+	if (in == flipPadIn) return;
+	flipPadIn = in;
+	fprintf(stderr, "controller over the screen (FlipPad): %s (pad_cover = %s)\n", in ? "plugged in" : "gone", cfg->padCover);
+	if (views[0].ren && !strcmp(cfg->padCover, "auto")) ui_layout();
+}
+
 static void open_pads(void) {
 	for (int i = 0; i < SDL_NumJoysticks() && i < 8; ++i) {
 		if (!pads[i] && SDL_IsGameController(i)) {
 			pads[i] = SDL_GameControllerOpen(i);
 			if (pads[i]) {
-				fprintf(stderr, "controller: %s\n", SDL_GameControllerName(pads[i]));
+				fprintf(stderr, "controller: %s (%04x:%04x)\n", SDL_GameControllerName(pads[i]), SDL_JoystickGetDeviceVendor(i), SDL_JoystickGetDeviceProduct(i));
 				char* map = SDL_GameControllerMapping(pads[i]);
 				if (map) fprintf(stderr, "  mapping: %s\n", map), SDL_free(map);
 			}
@@ -377,20 +714,28 @@ static void open_pads(void) {
 			if (pads[i]) fprintf(stderr, "controller: %s (mapped)\n", SDL_GameControllerName(pads[i]));
 		} else if (!pads[i] && !rawJoys[i]) {
 			rawJoys[i] = SDL_JoystickOpen(i);
-			if (rawJoys[i]) fprintf(stderr, "joystick without mapping: %s\n", SDL_JoystickName(rawJoys[i]));
+			if (rawJoys[i]) fprintf(stderr, "joystick without mapping: %s (%04x:%04x)\n", SDL_JoystickName(rawJoys[i]), SDL_JoystickGetDeviceVendor(i), SDL_JoystickGetDeviceProduct(i));
 		}
 	}
 	update_user_mapped();
+	check_flip_pad();
 }
 
 bool ui_init(Config* c, bool wantDual) {
+	double tUi = trace_ms();
 	cfg = c;
 	debug = getenv("GBADS_DEBUG") != NULL;
 	SDL_SetHint(SDL_HINT_APP_NAME, "GBA DS");
-	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, cfg->smooth ? "linear" : "nearest");
+	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, cfg->filter == FILTER_SMOOTH ? "linear" : "nearest");
 #ifdef __ANDROID__
 	SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft");
 	SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1"); /* BACK opens the menu instead of closing the app */
+#else
+	/* SDL drops controller events while the window isn't focused. Under sway
+	 * with both panels (stock ROCKNIX on the RG DS, issue #45) our window may
+	 * never get focus, and a tap doesn't give it any: keep the buttons
+	 * coming regardless. The environment variable still overrides this. */
+	SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 #endif
 	setenv("SDL_VIDEO_WAYLAND_WMCLASS", "gba-ds", 0);
 	/* (the web build's sound too: web/sdl_audio_web.c, pulled by the page) */
@@ -399,6 +744,7 @@ bool ui_init(Config* c, bool wantDual) {
 		fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
 		return false;
 	}
+	tUi = trace_since("ui_init: SDL_Init (video, audio, controllers)", tUi);
 	SDL_ShowCursor(SDL_DISABLE);
 	SDL_GameControllerAddMappingsFromFile("gamecontrollerdb.txt");
 	if (getenv("SDL_GAMECONTROLLERCONFIG_FILE")) {
@@ -409,15 +755,20 @@ bool ui_init(Config* c, bool wantDual) {
 	ui_mapping_file(mapFile, sizeof(mapFile));
 	if (SDL_GameControllerAddMappingsFromFile(mapFile) > 0) fprintf(stderr, "button mappings: %s\n", mapFile);
 	load_user_guids(mapFile);
+	ui_load_keys();
 	open_pads();
+	tUi = trace_since("ui_init: controllers opened", tUi);
 
 #ifdef __ANDROID__
 	/* SDL only has the display the activity is on. The other one is a
 	 * Presentation window in Java (android.c). It's view 1, drawn at
 	 * ui_present: with the GPU (the game screen's renderer, made to draw into
 	 * the other window), or failing that with a software renderer. */
-	if (!create_view(&views[0], 0, "GBA DS", true, 1024, 768)) return false;
+	/* (GBADS_WINDOW: tools/androidtest, a window of that size, as SDL's
+	 * offscreen driver makes a full-screen one 1024x768) */
+	if (!create_view(&views[0], 0, "GBA DS", !getenv("GBADS_WINDOW"), 1024, 768)) return false;
 	nViews = 1;
+	tUi = trace_since("ui_init: game screen's window and renderer made", tUi);
 	int sw, sh, w0, h0;
 	SDL_RendererInfo ri;
 	SDL_GetRendererOutputSize(views[0].ren, &w0, &h0);
@@ -432,19 +783,13 @@ bool ui_init(Config* c, bool wantDual) {
 		fprintf(stderr, "second screen: GPU, %dx%d (game screen %dx%d)\n", sw, sh, w0, h0);
 	} else if (strcmp(cfg->layout, "single") && android_second_size(&sw, &sh)) {
 		fprintf(stderr, "second screen: software\n");
-		views[1].offwin = views[1].retained = true;
-		views[1].surf = SDL_CreateRGBSurfaceWithFormat(0, sw, sh, 32, SDL_PIXELFORMAT_ABGR8888);
-		views[1].ren = views[1].surf ? SDL_CreateSoftwareRenderer(views[1].surf) : NULL;
-		if (views[1].ren) {
-			SDL_SetRenderDrawBlendMode(views[1].ren, SDL_BLENDMODE_BLEND);
-			nViews = 2;
-		} else {
-			fprintf(stderr, "second screen renderer: %s\n", SDL_GetError());
-		}
+		if (create_software_view(&views[1], sw, sh, SDL_PIXELFORMAT_ABGR8888)) nViews = 2;
 	}
 	views[0].retained = true; /* drawn only when it changes, like the second screen */
 	fprintf(stderr, "android: %s\n", nViews == 2 ? "two screens" : "one screen (no second display)");
+	tUi = trace_since("ui_init: second screen set up", tUi);
 	ui_layout();
+	trace_since("ui_init: layout", tUi);
 	return true;
 #endif
 	int displays = SDL_GetNumVideoDisplays();
@@ -463,6 +808,28 @@ bool ui_init(Config* c, bool wantDual) {
 		fprintf(stderr, "  display %d: %s, %dx%d at %d,%d\n", i, name ? name : "?", b.w, b.h, b.x, b.y);
 	}
 	fprintf(stderr, "touch devices: %d\n", SDL_GetNumTouchDevices());
+#ifdef GBADS_DRM_LEASE
+	/* one display, the other panel leased from the compositor (Armada's
+	 * Game Mode: launch.sh sets GBADS_DRM_LEASE): the game's window on the
+	 * display, the second screen drawn in software and put on the panel */
+	int lw, lh;
+	if (displays < 2 && strcmp(cfg->layout, "single") && drmlease_open(&lw, &lh)) {
+		if (!create_view(&views[0], 0, "GBA DS", fullscreen, 720, 480)) return false;
+		/* (ARGB8888 is the panel's XRGB8888: copied as it is) */
+		if (create_software_view(&views[1], lw, lh, SDL_PIXELFORMAT_ARGB8888)) {
+			nViews = 2;
+			/* the touchscreen lies as the panel scans out, so it turns back
+			 * as the picture does (Right Side Up, 270: touch_rotate 90) */
+			if (cfg->touchRotate < 0) cfg->touchRotate = (360 - drmlease_rotation()) % 360;
+			fprintf(stderr, "second screen: the leased panel, %dx%d (software), touch turned %d degrees\n", lw, lh, cfg->touchRotate);
+		} else {
+			drmlease_close();
+			nViews = 1;
+		}
+		ui_layout();
+		return true;
+	}
+#endif
 	if (dual && displays >= 2) {
 		nViews = 2;
 		if (!create_view(&views[0], 0, "GBA DS", true, 720, 480) ||
@@ -492,7 +859,8 @@ static void disc_drop(void);
 /* After a wake (or a renderer reset): the textures ui.c keeps for itself
  * (the scaling pipeline's, the text images, the disc) are let go, to be
  * made again as they're next needed. */
-void ui_textures_reset(void) {
+/* the scaling pipeline's cached textures (render targets, shader masks) let go */
+static void pipe_drop(void) {
 	for (int v = 0; v < 2; ++v) {
 		for (int i = 0; i < PIPE_CACHE; ++i) {
 			if (pipeTargets[v][i].tex) SDL_DestroyTexture(pipeTargets[v][i].tex);
@@ -501,24 +869,32 @@ void ui_textures_reset(void) {
 			memset(&pipeGrids[v][i], 0, sizeof(pipeGrids[v][i]));
 		}
 	}
+}
+
+void ui_textures_reset(void) {
+	pipe_drop();
 	text_cache_drop();
 	disc_drop();
 }
 
 void ui_shutdown(void) {
-	for (int v = 0; v < 2; ++v) {
-		for (int i = 0; i < PIPE_CACHE; ++i) {
-			if (pipeTargets[v][i].tex) SDL_DestroyTexture(pipeTargets[v][i].tex);
-			if (pipeGrids[v][i].tex) SDL_DestroyTexture(pipeGrids[v][i].tex);
-		}
-	}
+	double tSd = trace_ms();
+	ui_rumble(0);
+	if (rumbleHaptic) SDL_HapticClose(rumbleHaptic), rumbleHaptic = NULL;
+	pipe_drop();
+	tSd = trace_since("ui_shutdown: scaling textures destroyed", tSd);
+#ifdef GBADS_DRM_LEASE
+	drmlease_close();
+#endif
 	for (int i = 0; i < nViews; ++i) {
-		if (i == 0 || views[i].ren != views[0].ren) SDL_DestroyRenderer(views[i].ren);
+		if (i == 0 || views[i].ren != views[0].ren) upscale_forget(views[i].ren), SDL_DestroyRenderer(views[i].ren);
 		if (views[i].win) SDL_DestroyWindow(views[i].win);
 		if (views[i].surf) SDL_FreeSurface(views[i].surf);
 		views[i] = (View) { 0 };
 	}
+	tSd = trace_since("ui_shutdown: renderers and windows destroyed", tSd);
 	SDL_Quit();
+	trace_since("ui_shutdown: SDL_Quit", tSd);
 }
 
 static void layout_screens(void);
@@ -606,9 +982,16 @@ float ui_screen_ppi(int screen) {
  * picture that goes on over both (Pokémon Pinball's table) carries on
  * across. Nothing when the shapes already match. */
 void ui_layout_pictures(void) {
-	for (int i = 0; i < nScreens; ++i) screens[i].pic = (SDL_Rect) { 0, 0, screens[i].rect.w, screens[i].rect.h };
+	/* screen_placement = no_gap (issue #46): with two screens, the top one's
+	 * pictures against its bottom edge and the bottom one's against its
+	 * top, so the two are as close together as they can be */
+	bool gap = !strcmp(cfg->screenPlace, "no_gap") && nScreens == 2;
+	for (int i = 0; i < nScreens; ++i) {
+		screens[i].pic = (SDL_Rect) { 0, 0, screens[i].rect.w, screens[i].rect.h };
+		screens[i].align = gap ? (i == 0 ? 1 : -1) : 0;
+	}
 	bool aspect = !strcmp(cfg->screenMatch, "aspect"), size = !strcmp(cfg->screenMatch, "size");
-	static char logged[64];
+	static char logged[96];
 	char note[64] = "";
 	if ((aspect || size) && ui_screens_differ()) {
 		double a0 = (double) screens[0].rect.w / screens[0].rect.h, a1 = (double) screens[1].rect.w / screens[1].rect.h;
@@ -626,15 +1009,87 @@ void ui_layout_pictures(void) {
 		screens[wide].pic = (SDL_Rect) { (W->w - w) / 2, y, w, h };
 		snprintf(note + strlen(note), sizeof(note) - strlen(note), " %dx%d on screen %d", w, h, wide);
 	}
-	char line[64];
-	snprintf(line, sizeof(line), "%s%s", cfg->screenMatch, note);
+	char line[96];
+	snprintf(line, sizeof(line), "%s%s, placement %s", cfg->screenMatch, note, gap ? "no_gap" : "center");
 	if (strcmp(line, logged)) {
 		snprintf(logged, sizeof(logged), "%s", line);
 		fprintf(stderr, "screen shapes: %s (ppi %.0f / %.0f)\n", line, ui_screen_ppi(0), ui_screen_ppi(1));
 	}
 }
 
+static bool oneDisplay; /* (set by layout_screens) */
+static bool stripMode; /* the game list's strip over the list (GEN-19; set by layout_screens) */
+static bool gameAlone; /* the game's second screen only ever shows its logo (ui_set_game_alone) */
+static float stripPx;  /* the strip's layout unit */
+static int stripExtra; /* pixels the strip needs beyond UI_STRIP_UNITS (a larger ROM path, GEN-21) */
+bool ui_list_strip(void) { return stripMode; }
+bool ui_list_strip_extra(int px) {
+	if (px == stripExtra) return false;
+	stripExtra = px;
+	if (!stripMode) return false;
+	ui_layout();
+	return true;
+}
+static enum UiFace face = UI_FACE_GAME; /* what is up: decides how one display is cut (GEN-19) */
+
+/* GEN-19, the one place that says how one display is cut, by what is up:
+ * - the game: both screens on it as One display says (Game only: one);
+ * - a menu (the pause menu and its screens, the game list's Settings and
+ *   its screens, the update notice): one screen over the whole display;
+ * - the game list: both screens as One display says, as on a two-screen
+ *   device (the list on the touch screen, the game's preview on the
+ *   other), unless the list's part would be too small or the wrong shape
+ *   (list_part_fits): then the list alone.
+ * Two displays (or a window over two panels) aren't cut: this changes nothing there. */
+void ui_face(enum UiFace f) {
+	if (f == face) return;
+	face = f;
+	if (oneDisplay) ui_layout();
+}
+
+/* HW-14: the game playing has nothing but its logo for the second screen
+ * (second_logo_only_game): on a small display it has all of it */
+void ui_set_game_alone(bool alone) {
+	if (alone == gameAlone) return;
+	gameAlone = alone;
+	if (oneDisplay && face == UI_FACE_GAME) ui_layout();
+}
+
+enum UiFace ui_face_now(void) {
+	return face;
+}
+
+bool ui_one_display(void) {
+	return oneDisplay;
+}
+
+/* the game list's part of one display is big enough and of a shape its
+ * header, sort bar and tiles are laid out for (they're sized by its height):
+ * at least the RG DS's 640x480 screen, and from a little narrower than
+ * square (a phone held upright, stacked: 1080x1200) to twice as wide as tall */
+static bool list_part_fits(SDL_Rect r) {
+	return r.w >= 640 && r.h >= 480 && r.w * 10 >= r.h * 8 && r.w <= r.h * 2;
+}
+
+/* How many of the window's rows, from the bottom, a controller over the
+ * display covers (pad_cover; above): only held upright, with one display;
+ * pad_cover_mm by the display's pixels per inch, else 45 % of it, and never
+ * more than 60 %. */
+static int pad_cover(int w, int h) {
+	if (nViews != 1 || h <= w || !strcmp(cfg->padCover, "off") || (!strcmp(cfg->padCover, "auto") && !flipPadIn)) return 0;
+	float hd = 0, vd = 0;
+	int di = views[0].win ? SDL_GetWindowDisplayIndex(views[0].win) : -1;
+	if (di >= 0 && SDL_GetDisplayDPI(di, NULL, &hd, &vd) == 0 && hd > 0) vd = (hd + vd) / 2;
+	int px = vd >= 80 && vd <= 1000 ? (int) (SDL_clamp(cfg->padCoverMm, 0, 200) / 25.4f * vd) : h * 45 / 100;
+	px = SDL_min(px, h * 60 / 100);
+	static int logged = -1;
+	if (px != logged) logged = px, fprintf(stderr, "screens: %d rows kept for the controller over the screen (%d mm at %.0f ppi)\n", px, cfg->padCoverMm, vd);
+	return px;
+}
+
 static void layout_screens(void) {
+	oneDisplay = false;
+	stripMode = false;
 	if (nViews == 2) {
 		nScreens = 2;
 #ifdef __ANDROID__
@@ -682,21 +1137,99 @@ static void layout_screens(void) {
 		screens[1] = (Screen) { 0, { (w - tw1) / 2, th0, tw1, th1 } };
 		return;
 	}
+	/* a controller over the bottom of the display (above): the screens cut
+	 * from the part above it */
+	int cover = pad_cover(w, h);
+	h -= cover;
 	const char* lay = cfg->layout;
+	/* a hinge across the middle of one display (Surface Duo spanned over
+	 * both screens, issue #48): a screen each side of it, the hinge's
+	 * pixels left out */
+	int gap = 0;
+#ifdef __ANDROID__
+	gap = android_hinge_gap(w, h);
+#endif
 	if (!strcmp(lay, "auto") || !strcmp(lay, "dual")) {
-		lay = w >= h * 18 / 10 ? "span-h" : h >= w * 12 / 10 ? "span-v" : "single";
+		if (gap > 0) lay = h > w ? "span-v" : "span-h";
+		else lay = w >= h * 18 / 10 ? "span-h" : h >= w * 12 / 10 ? "span-v" : "single";
 	}
+	/* HW-14: a small display cut in two by itself (Android, no hinge; the CAT
+	 * S22 Flip's 480x640): each half too small for the game list (GEN-19's
+	 * measure), so it's cut as one display is instead, One display's Game only
+	 * standing for automatic there (smallSplit, below) */
+	bool smallSplit = false;
+#ifdef __ANDROID__
+	if (gap == 0 && !strcmp(cfg->layout, "auto") && (!strcmp(lay, "span-v") || !strcmp(lay, "span-h"))) {
+		SDL_Rect half = !strcmp(lay, "span-v") ? (SDL_Rect) { 0, 0, w, h / 2 } : (SDL_Rect) { 0, 0, w / 2, h };
+		if (!list_part_fits(half)) smallSplit = true, lay = "small";
+	}
+#endif
+	static char logged[64];
+	char line[64];
+	snprintf(line, sizeof(line), "%dx%d %s gap %d cover %d", w, h + cover, lay, gap, cover);
+	if (strcmp(line, logged)) snprintf(logged, sizeof(logged), "%s", line), fprintf(stderr, "screens: one window, %s\n", line);
 	if (!strcmp(lay, "span-h")) {
 		nScreens = 2;
-		screens[0] = (Screen) { 0, { 0, 0, w / 2, h } };
-		screens[1] = (Screen) { 0, { w / 2, 0, w - w / 2, h } };
+		int s = (w - gap) / 2;
+		screens[0] = (Screen) { 0, { 0, 0, s, h } };
+		screens[1] = (Screen) { 0, { s + gap, 0, w - s - gap, h } };
 	} else if (!strcmp(lay, "span-v")) {
 		nScreens = 2;
-		screens[0] = (Screen) { 0, { 0, 0, w, h / 2 } };
-		screens[1] = (Screen) { 0, { 0, h / 2, w, h - h / 2 } };
+		int s = (h - gap) / 2;
+		screens[0] = (Screen) { 0, { 0, 0, w, s } };
+		screens[1] = (Screen) { 0, { 0, s + gap, w, h - s - gap } };
 	} else {
+		/* one display, both screens on it (issue #84): the game and the
+		 * second screen side by side (the long way of the display with
+		 * "auto") or stacked, the second one's share of it 50 / 40 / 30 %.
+		 * Where the game is (swap) is the player's, as with two screens. */
+		oneDisplay = true;
+		const char* sl = cfg->singleLayout;
+		/* HW-14: a small display's Game only (the default) is automatic: both screens,
+		 * but the whole display for a game with nothing but its logo for the second */
+		if (smallSplit && !strcmp(sl, "off") && !(face == UI_FACE_GAME && gameAlone)) sl = "auto";
+		bool together = strcmp(sl, "off") != 0 && strcmp(sl, "single") != 0 && face != UI_FACE_MENU;
+		if (together) {
+			bool side = !strcmp(sl, "side") || (!strcmp(sl, "auto") && w >= h);
+			int pct = !strcmp(cfg->singleSize, "small") ? 30 : !strcmp(cfg->singleSize, "medium") ? 40 : 50;
+			int total = side ? w : h;
+			int sec = total * pct / 100, gm = total - sec;
+			int a = cfg->swap ? sec : gm; /* screen 0's length, screen 1's the rest */
+			nScreens = 2;
+			if (side) {
+				screens[0] = (Screen) { 0, { 0, 0, a, h } };
+				screens[1] = (Screen) { 0, { a, 0, w - a, h } };
+			} else {
+				screens[0] = (Screen) { 0, { 0, 0, w, a } };
+				screens[1] = (Screen) { 0, { 0, a, w, h - a } };
+			}
+			static char loggedS[96];
+			char ls[96];
+			bool fits = true;
+			if (face == UI_FACE_LIST) fits = list_part_fits(screens[ui_touch_screen()].rect);
+			snprintf(ls, sizeof(ls), "%dx%d %s %d%% swap %d%s", w, h, side ? "side" : "stacked", pct, cfg->swap,
+			         face == UI_FACE_LIST ? (fits ? " (game list)" : " (game list: its part too small, the strip over the list)") : "");
+			if (strcmp(ls, loggedS)) snprintf(loggedS, sizeof(loggedS), "%s", ls), fprintf(stderr, "screens: both on one display, %s\n", ls);
+			if (fits) return;
+		}
 		nScreens = 1;
 		screens[0] = (Screen) { 0, { 0, 0, w, h } };
+		if (face == UI_FACE_LIST) {
+			/* GEN-19: never the list alone on one display: the selected game's details
+			 * in a strip across the top (a unit of a 256th of the width, as the RG DS
+			 * Plus's other screen is across, the strip at most a quarter of the height),
+			 * the list under it */
+			stripPx = SDL_max(2.0f, SDL_min(w / 256.0f, h / 4.0f / UI_STRIP_UNITS));
+			int s = SDL_min((int) (stripPx * UI_STRIP_UNITS) + stripExtra, h / 2);
+			nScreens = 2;
+			stripMode = true;
+			screens[0] = (Screen) { 0, { 0, 0, w, s } };
+			screens[1] = (Screen) { 0, { 0, s, w, h - s } };
+			static char loggedS[64];
+			char ls[64];
+			snprintf(ls, sizeof(ls), "%dx%d, strip %d", w, h, s);
+			if (strcmp(ls, loggedS)) snprintf(loggedS, sizeof(loggedS), "%s", ls), fprintf(stderr, "screens: game list strip, %s\n", ls);
+		}
 	}
 }
 
@@ -720,6 +1253,7 @@ uint64_t ui_ticks(void) {
 
 int ui_touch_screen(void) {
 	if (nScreens < 2) return 0;
+	if (stripMode) return 1; /* (the list, under the strip) */
 #ifdef __ANDROID__
 	if (lastTouchScreen >= 0 && lastTouchScreen < nScreens) return lastTouchScreen;
 #endif
@@ -738,12 +1272,15 @@ static int view_of_window(Uint32 id) {
 	if (id == GBADS_SECOND_WINDOW_ID) return nViews == 2 ? 1 : -1;
 #endif
 	for (int i = 0; i < nViews; ++i) {
-		if (SDL_GetWindowID(views[i].win) == id) return i;
+		if (views[i].win && SDL_GetWindowID(views[i].win) == id) return i;
 	}
 	return -1;
 }
 
 static void queue_pointer(int kind, int view, float px, float py, bool normalized) {
+#ifdef __ANDROID__
+	if (kind == 1) android_perf_input();
+#endif
 	Pointer p = { kind, 0, 0, 0 };
 	int ts = ui_touch_screen();
 	if (normalized && !strcmp(cfg->touchMap, "screen")) {
@@ -822,6 +1359,7 @@ void ui_on_foreground(void (*fn)(void)) {
 #include <fcntl.h>
 #include <linux/input.h>
 #include <sys/ioctl.h>
+#include <sys/syscall.h>
 /* touch_device: the touchscreen read straight from its input device. One
  * finger: its position and whether it's down, sent on as SDL's would be. */
 static int evTouchFd = -2; /* -2: not opened yet; -1: none */
@@ -834,7 +1372,11 @@ static void evdev_touch_poll(void) {
 	if (evTouchFd == -2) {
 		evTouchFd = -1;
 		if (!cfg->touchDevice[0]) return;
-		evTouchFd = open(cfg->touchDevice, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+		/* the system call itself, not libc's open: on the AYN Thor, started
+		 * from Steam (Armada's Game Mode), open answered ENODEV for the
+		 * touchscreens in MHGU Recomp's DRM lease build while the system call
+		 * worked (Steam's preloaded overlay library is the likely cause) */
+		evTouchFd = (int) syscall(SYS_openat, AT_FDCWD, cfg->touchDevice, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
 		if (evTouchFd < 0) {
 			fprintf(stderr, "touch device %s: can't open it\n", cfg->touchDevice);
 			return;
@@ -1018,10 +1560,19 @@ bool ui_events(void) {
 	while (SDL_PollEvent(&ev)) {
 		switch (ev.type) {
 		case SDL_QUIT:
+			trace("sdl: quit requested");
 			uiQuit = 1;
+			break;
+		case SDL_APP_TERMINATING:
+		case SDL_APP_LOWMEMORY:
+		case SDL_APP_DIDENTERBACKGROUND:
+		case SDL_APP_WILLENTERFOREGROUND:
+			trace("sdl: %s", ev.type == SDL_APP_TERMINATING ? "app terminating" : ev.type == SDL_APP_LOWMEMORY ? "LOW MEMORY"
+			                 : ev.type == SDL_APP_DIDENTERBACKGROUND ? "did enter background" : "will enter foreground");
 			break;
 		case SDL_APP_WILLENTERBACKGROUND:
 			/* now: SDL stops this thread at its next event pump (Android) */
+			trace("sdl: will enter background");
 			fprintf(stderr, "going to the background\n");
 			if (backgroundFn) backgroundFn();
 #ifdef __ANDROID__
@@ -1034,6 +1585,7 @@ bool ui_events(void) {
 			renderReset = true;
 			break;
 		case SDL_APP_DIDENTERFOREGROUND:
+			trace("sdl: did enter foreground");
 			fprintf(stderr, "back in the foreground\n");
 #ifdef __ANDROID__
 			retained_invalidate(); /* SDL's window surface is a new one: redraw both screens */
@@ -1044,7 +1596,16 @@ bool ui_events(void) {
 		case SDL_JOYDEVICEADDED:
 			open_pads();
 			break;
-		case SDL_WINDOWEVENT:
+		case SDL_JOYDEVICEREMOVED:
+			check_flip_pad();
+			break;
+		case SDL_WINDOWEVENT: {
+			static const char* const wnames[] = { "none", "shown", "hidden", "exposed", "moved", "resized", "size changed", "minimized", "maximized",
+				                                  "restored", "mouse enter", "mouse leave", "focus gained", "focus lost", "close", "take focus", "hit test" };
+			if (ev.window.event >= SDL_WINDOWEVENT_SHOWN && ev.window.event != SDL_WINDOWEVENT_MOVED && ev.window.event != SDL_WINDOWEVENT_ENTER &&
+			    ev.window.event != SDL_WINDOWEVENT_LEAVE)
+				trace("sdl: window %u %s %d,%d", (unsigned) ev.window.windowID, ev.window.event < 17 ? wnames[ev.window.event] : "?", ev.window.data1, ev.window.data2);
+		}
 			if (ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || ev.window.event == SDL_WINDOWEVENT_RESIZED) {
 				ui_layout();
 			}
@@ -1061,6 +1622,13 @@ bool ui_events(void) {
 #ifdef __ANDROID__
 			/* buttons outside the standard set (15 L2, 16 R2, 17 C, 18 Z...) */
 			if (!debug && ev.jbutton.button >= 15) fprintf(stderr, "raw joystick button %d\n", ev.jbutton.button);
+			/* L3 / R3: kept until read, so a press let go of before the next
+			 * frame still counts (ui_read_buttons) */
+			if (ev.jbutton.button == SDL_CONTROLLER_BUTTON_LEFTSTICK || ev.jbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) {
+				int s = ev.jbutton.button - SDL_CONTROLLER_BUTTON_LEFTSTICK;
+				rawStickTap[s] = true;
+				rawStickDownAt[s] = SDL_GetTicks();
+			}
 #endif
 			{
 				static int rawLogged;
@@ -1069,11 +1637,25 @@ bool ui_events(void) {
 			}
 			volume_button(ev.jbutton.button);
 			break;
+#ifdef __ANDROID__
+		case SDL_JOYBUTTONUP:
+			if (ev.jbutton.button == SDL_CONTROLLER_BUTTON_LEFTSTICK || ev.jbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) {
+				static int upLogged;
+				int s = ev.jbutton.button - SDL_CONTROLLER_BUTTON_LEFTSTICK;
+				if (debug || upLogged++ < 8) fprintf(stderr, "%s (raw joystick %d button %d) let go after %u ms\n", s ? "R3" : "L3",
+				                                     (int) ev.jbutton.which, ev.jbutton.button, (unsigned) (SDL_GetTicks() - rawStickDownAt[s]));
+			}
+			break;
+#endif
 		case SDL_CONTROLLERBUTTONDOWN:
 			if (ev.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE) homePulse = true;
 			{
 				static int padLogged;
 				if (debug || padLogged++ < 8) fprintf(stderr, "controller button %s\n", SDL_GameControllerGetStringForButton(ev.cbutton.button));
+			}
+			for (int p = 0; p < 8; ++p) {
+				if (pads[p] && ev.cbutton.button < SDL_CONTROLLER_BUTTON_MAX &&
+				    SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pads[p])) == ev.cbutton.which) padTap[p][ev.cbutton.button] = true;
 			}
 			break;
 		case SDL_KEYDOWN: {
@@ -1128,16 +1710,22 @@ bool ui_events(void) {
 	return !uiQuit;
 }
 
-void ui_read_buttons(void) {
-	memcpy(btnPrev, btnNow, sizeof(btnNow));
-	memset(btnNow, 0, sizeof(btnNow));
+/* The buttons as they are now, into now[] (B_COUNT). consume: a real read (the
+ * loop's), which takes the taps latched since the last one; a peek (another
+ * thread, while the loop is held up in a present) leaves them and the loop's
+ * own state alone. */
+static void read_buttons_into(bool* btnNow, bool consume) {
+	memset(btnNow, 0, sizeof(bool) * B_COUNT);
 	bool phys[SDL_CONTROLLER_BUTTON_MAX] = { 0 };
 	bool l2 = false, r2 = false;
 	for (int p = 0; p < 8; ++p) {
 		SDL_GameController* gc = pads[p];
 		if (!gc) continue;
 		bool pb[SDL_CONTROLLER_BUTTON_MAX];
-		for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b) pb[b] = SDL_GameControllerGetButton(gc, b);
+		for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; ++b) {
+			pb[b] = SDL_GameControllerGetButton(gc, b) || (consume && padTap[p][b]);
+			if (consume) padTap[p][b] = false;
+		}
 #ifdef __ANDROID__
 		if (!padUserMapped[p]) {
 			/* GammaOS reports the face buttons by their printed (Nintendo)
@@ -1162,14 +1750,43 @@ void ui_read_buttons(void) {
 		SDL_Joystick* js = padUserMapped[p] ? NULL : SDL_GameControllerGetJoystick(gc); /* (mapped: as the mapping says) */
 		if (js && SDL_JoystickGetButton(js, 15)) l2 = true;
 		if (js && SDL_JoystickGetButton(js, 16)) r2 = true;
+		/* the same for the sticks' presses, raw 7 / 8, when the pad's
+		 * mapping has no L3 / R3 (padStickRaw, update_user_mapped: the RG DS
+		 * on stock Android, whose own mapping and one made with Map Buttons
+		 * before it asked for R3 both lack it); a press is kept until read
+		 * (rawStickTap) */
+		SDL_Joystick* jraw = SDL_GameControllerGetJoystick(gc);
+		for (int s = 0; jraw && s < 2; ++s) {
+			int b = SDL_CONTROLLER_BUTTON_LEFTSTICK + s;
+			if (!padStickRaw[p][s] || phys[b]) continue;
+			if (SDL_JoystickGetButton(jraw, b) || rawStickTap[s]) {
+				phys[b] = true;
+				static int readLogged;
+				if (debug || readLogged++ < 8) fprintf(stderr, "%s read from raw button %d%s\n", s ? "R3" : "L3", b,
+				                                       SDL_JoystickGetButton(jraw, b) ? "" : " (already let go)");
+			}
+		}
 #endif
 		int lx = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX);
 		int ly = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);
-		if (lx < -16000) phys[SDL_CONTROLLER_BUTTON_DPAD_LEFT] = true;
-		if (lx > 16000) phys[SDL_CONTROLLER_BUTTON_DPAD_RIGHT] = true;
-		if (ly < -16000) phys[SDL_CONTROLLER_BUTTON_DPAD_UP] = true;
-		if (ly > 16000) phys[SDL_CONTROLLER_BUTTON_DPAD_DOWN] = true;
+		if (stickDpad) { /* (left_stick_dpad: off in a game, the stick does nothing there) */
+			if (lx < -16000) phys[SDL_CONTROLLER_BUTTON_DPAD_LEFT] = true;
+			if (lx > 16000) phys[SDL_CONTROLLER_BUTTON_DPAD_RIGHT] = true;
+			if (ly < -16000) phys[SDL_CONTROLLER_BUTTON_DPAD_UP] = true;
+			if (ly > 16000) phys[SDL_CONTROLLER_BUTTON_DPAD_DOWN] = true;
+		}
 	}
+	/* keys set with the button mapper count as those controller buttons */
+	const Uint8* k = SDL_GetKeyboardState(NULL);
+	for (int i = 0; i < nKeyMap; ++i) {
+		if (!key_down(k, keyMap[i].sc)) continue;
+		if (keyMap[i].btn == KEY_L2) l2 = true;
+		else if (keyMap[i].btn == KEY_R2) r2 = true;
+		else phys[keyMap[i].btn] = true;
+	}
+#ifdef __ANDROID__
+	if (consume) rawStickTap[0] = rawStickTap[1] = false;
+#endif
 	bool rawHome = false;
 	if (cfg->homeButton >= 0) {
 		for (int p = 0; p < 8; ++p) {
@@ -1195,30 +1812,31 @@ void ui_read_buttons(void) {
 	btnNow[B_DOWN] = phys[SDL_CONTROLLER_BUTTON_DPAD_DOWN];
 	btnNow[B_LEFT] = phys[SDL_CONTROLLER_BUTTON_DPAD_LEFT];
 	btnNow[B_RIGHT] = phys[SDL_CONTROLLER_BUTTON_DPAD_RIGHT];
+	btnNow[B_R3] = phys[SDL_CONTROLLER_BUTTON_RIGHTSTICK];
 
-	/* keyboard (desktop testing, and devices whose HOME key arrives as a key) */
-	const Uint8* k = SDL_GetKeyboardState(NULL);
-	if (k[SDL_SCANCODE_X]) btnNow[B_A] = true;
-	if (k[SDL_SCANCODE_Z]) btnNow[B_B] = true;
-	if (k[SDL_SCANCODE_A]) btnNow[B_L] = true;
-	if (k[SDL_SCANCODE_S]) btnNow[B_R] = true;
-	if (k[SDL_SCANCODE_RETURN]) btnNow[B_START] = true;
-	if (k[SDL_SCANCODE_BACKSPACE] || k[SDL_SCANCODE_RSHIFT]) btnNow[B_SELECT] = true;
-	if (k[SDL_SCANCODE_UP]) btnNow[B_UP] = true;
-	if (k[SDL_SCANCODE_DOWN]) btnNow[B_DOWN] = true;
-	if (k[SDL_SCANCODE_LEFT]) btnNow[B_LEFT] = true;
-	if (k[SDL_SCANCODE_RIGHT]) btnNow[B_RIGHT] = true;
-	if (k[SDL_SCANCODE_TAB]) btnNow[B_L2] = true;
-	if (k[SDL_SCANCODE_SPACE]) btnNow[B_R2] = true;
-	if (k[SDL_SCANCODE_Q]) btnNow[B_L3] = true;
 	btnNow[B_BACK] = backDown || backPulse;
 	backPulse = false;
-	if (k[SDL_SCANCODE_ESCAPE] || k[SDL_SCANCODE_F1] || k[SDL_SCANCODE_HOME] || k[SDL_SCANCODE_AC_HOME] ||
-	    k[SDL_SCANCODE_MENU] || k[SDL_SCANCODE_APPLICATION]) {
+	/* the built-in keys (desktop testing, and devices whose HOME key arrives as a key) */
+	if (builtin_key(k, SDL_SCANCODE_X)) btnNow[B_A] = true;
+	if (builtin_key(k, SDL_SCANCODE_Z)) btnNow[B_B] = true;
+	if (builtin_key(k, SDL_SCANCODE_A)) btnNow[B_L] = true;
+	if (builtin_key(k, SDL_SCANCODE_S)) btnNow[B_R] = true;
+	if (builtin_key(k, SDL_SCANCODE_RETURN)) btnNow[B_START] = true;
+	if (builtin_key(k, SDL_SCANCODE_BACKSPACE) || builtin_key(k, SDL_SCANCODE_RSHIFT)) btnNow[B_SELECT] = true;
+	if (builtin_key(k, SDL_SCANCODE_UP)) btnNow[B_UP] = true;
+	if (builtin_key(k, SDL_SCANCODE_DOWN)) btnNow[B_DOWN] = true;
+	if (builtin_key(k, SDL_SCANCODE_LEFT)) btnNow[B_LEFT] = true;
+	if (builtin_key(k, SDL_SCANCODE_RIGHT)) btnNow[B_RIGHT] = true;
+	if (builtin_key(k, SDL_SCANCODE_TAB)) btnNow[B_L2] = true;
+	if (builtin_key(k, SDL_SCANCODE_SPACE)) btnNow[B_R2] = true;
+	if (builtin_key(k, SDL_SCANCODE_Q)) btnNow[B_L3] = true;
+	if (builtin_key(k, SDL_SCANCODE_W)) btnNow[B_R3] = true;
+	if (builtin_key(k, SDL_SCANCODE_ESCAPE) || builtin_key(k, SDL_SCANCODE_F1) || builtin_key(k, SDL_SCANCODE_HOME) || builtin_key(k, SDL_SCANCODE_AC_HOME) ||
+	    builtin_key(k, SDL_SCANCODE_MENU) || builtin_key(k, SDL_SCANCODE_APPLICATION)) {
 		btnNow[B_HOME] = true;
 	}
 #ifdef __ANDROID__
-	if (k[SDL_SCANCODE_AC_BACK]) btnNow[B_HOME] = true; /* Android keeps HOME; BACK stands in */
+	if (builtin_key(k, SDL_SCANCODE_AC_BACK)) btnNow[B_HOME] = true; /* Android keeps HOME; BACK stands in */
 #endif
 
 	for (int i = 0; i < B_COUNT; ++i) {
@@ -1227,6 +1845,26 @@ void ui_read_buttons(void) {
 		if (webBtns & (1u << i)) btnNow[i] = true;
 #endif
 	}
+}
+
+void ui_read_buttons(void) {
+	memcpy(btnPrev, btnNow, sizeof(btnNow));
+	read_buttons_into(btnNow, true);
+#ifdef __ANDROID__
+	for (int b = 0; b < B_COUNT; ++b)
+		if (btnNow[b] && !btnPrev[b]) android_perf_input();
+	android_perf_tick();
+#endif
+}
+
+/* For a thread other than the loop's, while the loop is held up in a present
+ * (game.c's keeper): the controllers' buttons as they are this moment.
+ * SDL updates them as the system hands them over (Android: from its input
+ * thread), so they're current though the loop pumps no events meanwhile. */
+void ui_peek_buttons(bool* now) {
+	SDL_LockJoysticks();
+	read_buttons_into(now, false);
+	SDL_UnlockJoysticks();
 }
 
 /* ------------------------------------------------------------- drawing */
@@ -1255,16 +1893,27 @@ static uint32_t tex_version(SDL_Texture* t) {
  * 5-bit colour each 8-bit one came from (mGBA: c << 3 | c >> 2). */
 static uint32_t* ccLut;
 static bool ccOn;              /* pictures go through ccLut */
-static bool ccWant;            /* Display > Color Correction */
+static int ccWant;             /* Display > Color Correction: 0 off, 1 GBA, 2 Game Boy Color */
 static int ccGain = 100;       /* brightening, in percent (the subpixel shaders) */
-static bool lutCc = false;     /* what ccLut holds */
+static int lutCc = 0;           /* what ccLut holds */
 static int lutGain = -1;
-static void cc_build(bool cc, int gain) {
-	static const double m[3][3] = {
+static void cc_build(int mode, int gain) {
+	bool cc = mode != 0;
+	static const double gbaM[3][3] = {
 		{ 0.80, 0.275, -0.075 },
 		{ 0.135, 0.64, 0.225 },
 		{ 0.195, 0.155, 0.65 },
 	};
+	/* A Game Boy Color's screen (GB-8): our own first guess, not copied from anywhere: its colours
+	 * wash out and bleed into each other more than the GBA's (each row adds to 1.0, so white stays
+	 * white), through gamma 2.2 both ways, no darkening */
+	static const double gbcM[3][3] = {
+		{ 0.78, 0.18, 0.04 },
+		{ 0.10, 0.74, 0.16 },
+		{ 0.16, 0.16, 0.68 },
+	};
+	const double (*m)[3] = mode == 2 ? gbcM : gbaM;
+	double gam = mode == 2 ? 2.2 : 2.0, lum = mode == 2 ? 1.0 : 0.93, dark = mode == 2 ? 0.0 : 0.5;
 	if (!ccLut) ccLut = malloc(32768 * sizeof(uint32_t));
 	if (!ccLut) return;
 	for (int c = 0; c < 32768; ++c) {
@@ -1272,14 +1921,14 @@ static void cc_build(bool cc, int gain) {
 		for (int k = 0; k < 3; ++k) {
 			int v5 = c >> (k * 5) & 31;
 			double v = ((v5 << 3) | (v5 >> 2)) / 255.0;
-			if (cc) v = pow(v, 2.0 + 0.5) * 0.93;
+			if (cc) v = pow(v, gam + dark) * lum;
 			in[k] = v < 0 ? 0 : v > 1 ? 1 : v;
 		}
 		double o[3], top = 0;
 		for (int k = 0; k < 3; ++k) {
 			double v = cc ? m[k][0] * in[0] + m[k][1] * in[1] + m[k][2] * in[2] : in[k];
 			v = v < 0 ? 0 : v > 1 ? 1 : v;
-			o[k] = cc ? pow(v, 1.0 / 2.0) : v;
+			o[k] = cc ? pow(v, 1.0 / gam) : v;
 			if (o[k] > top) top = o[k];
 		}
 		/* brightened (the shader's stripes darken it again), all three
@@ -1294,15 +1943,15 @@ static void cc_build(bool cc, int gain) {
 		}
 		ccLut[c] = out;
 	}
-	lutCc = cc, lutGain = gain;
+	lutCc = mode, lutGain = gain;
 }
 static void cc_refresh(void) {
-	bool want = ccWant || ccGain != 100;
+	bool want = ccWant != 0 || ccGain != 100;
 	if (want && (lutCc != ccWant || lutGain != ccGain || !ccLut)) cc_build(ccWant, ccGain);
 	ccOn = want && ccLut;
 }
-void ui_color_correction(bool on) {
-	ccWant = on;
+void ui_color_correction(int mode) {
+	ccWant = mode;
 	cc_refresh();
 }
 
@@ -1313,6 +1962,7 @@ void ui_color_correction(bool on) {
  * so the brightest can't be brightened much, and look a little darker
  * under the stripes than without them). */
 static int uiShader = SH_OFF;
+static bool uiShaderGame; /* a game session chose the pattern (a Game Boy game's own, GB-10): else Display > Shader's */
 static const struct {
 	float other, gap, row; /* a stripe's other two colours, the gap column, the bottom row */
 	int gain;
@@ -1322,40 +1972,76 @@ static const struct {
 	{ 0.45f, 0.50f, 0.75f, 140 }, /* strong: for bright screens (about 0.7) */
 };
 void ui_shader(int sh) {
-	uiShader = sh >= 0 && sh < SH_COUNT ? sh : SH_OFF;
+	uiShaderGame = sh >= 0 && sh < SH_COUNT;
+	uiShader = uiShaderGame ? sh : SH_OFF;
 	ccGain = uiShader >= SH_SUB_LIGHT ? subPresets[uiShader - SH_SUB_LIGHT].gain : 100;
 	cc_refresh();
 }
+int ui_filter_fit(int filter) {
+	return upscale_fit(nViews > 0 ? views[0].ren : NULL, filter);
+}
+const char* ui_filter_note(int filter, bool* grey) {
+	int fit = ui_filter_fit(filter);
+	*grey = fit == UPSCALE_TOO_HEAVY || fit == UPSCALE_NO_GL;
+	if (fit == UPSCALE_TOO_HEAVY) return N_("Too heavy for this device's graphics chip: drawn as Sharp here. Kept for a device that can run it.");
+	if (fit == UPSCALE_NO_GL) return N_("Needs OpenGL ES, which GBA DS isn't drawing with here: drawn as Sharp.");
+	if (fit == UPSCALE_UNTRIED) return N_("Heavy: not yet tried on this device's graphics chip, so it may not run at full speed.");
+	return NULL;
+}
+bool ui_upscaling(void) {
+	return upscale_factor(cfg->filter) && nViews > 0 && views[0].ren && upscale_filter_ready(views[0].ren, cfg->filter);
+}
+/* the pattern the pictures are drawn with: the session's (ui_shader), else Display > Shader's */
+static int shader_choice(void) {
+	return uiShaderGame ? uiShader : cfg->shader;
+}
+/* a session is over: the game list follows Display > Shader again */
+void ui_shader_setting(void) {
+	uiShaderGame = false;
+}
+/* a pixel's entry in ccLut: the 5-bit colour each 8-bit channel came from */
+static inline unsigned cc_key(uint32_t p) {
+	return (p >> 3 & 31) | (p >> 11 & 31) << 5 | (p >> 19 & 31) << 10;
+}
+bool ui_color_correct_on(void) {
+	return ccOn;
+}
 uint32_t ui_color_correct(uint32_t p) {
 	if (!ccOn) return p;
-	unsigned key = (p >> 3 & 31) | (p >> 11 & 31) << 5 | (p >> 19 & 31) << 10;
-	return ccLut[key] | (p & 0xFF000000u);
+	return ccLut[cc_key(p)] | (p & 0xFF000000u);
 }
 
-void ui_update_texture(SDL_Texture* t, const void* px, int pitch) {
+/* The texture's rows y0 to y1 - 1, or all of it (y1 <= y0), from px, which starts at its first row. */
+static void update_texture_rows(SDL_Texture* t, const void* px, int pitch, int y0, int y1, bool cc) {
 	if (!t) return;
-	if (ccOn) {
+	int w, h;
+	bool whole = y1 <= y0;
+	if (SDL_QueryTexture(t, NULL, NULL, &w, &h) != 0) return;
+	if (whole) y0 = 0, y1 = h;
+	if (cc && ccOn && pitch >= w * 4) {
 		/* (through the colour correction's table, alpha kept) */
 		static uint32_t* buf;
 		static size_t bufN;
-		int w, h;
-		if (SDL_QueryTexture(t, NULL, NULL, &w, &h) == 0 && pitch >= w * 4) {
-			size_t n = (size_t) (pitch / 4) * h;
-			if (n > bufN) {
-				uint32_t* nb = realloc(buf, n * sizeof(uint32_t));
-				if (nb) buf = nb, bufN = n;
+		size_t n = (size_t) (pitch / 4) * h;
+		if (n > bufN) {
+			uint32_t* nb = realloc(buf, n * sizeof(uint32_t));
+			if (nb) buf = nb, bufN = n;
+		}
+		if (n <= bufN) {
+			const uint32_t* src = px;
+			for (size_t i = (size_t) (pitch / 4) * y0, e = (size_t) (pitch / 4) * y1; i < e; ++i) {
+				uint32_t p = src[i];
+				buf[i] = ccLut[cc_key(p)] | (p & 0xFF000000u);
 			}
-			if (n <= bufN) {
-				const uint32_t* src = px;
-				for (size_t i = 0; i < n; ++i) {
-					uint32_t p = src[i];
-					buf[i] = ccLut[(p >> 3 & 31) | (p >> 11 & 31) << 5 | (p >> 19 & 31) << 10] | (p & 0xFF000000u);
-				}
-				px = buf;
-			}
+			px = buf;
 		}
 	}
-	SDL_UpdateTexture(t, NULL, px, pitch);
+	if (whole) {
+		SDL_UpdateTexture(t, NULL, px, pitch);
+	} else {
+		SDL_Rect r = { 0, y0, w, y1 - y0 };
+		SDL_UpdateTexture(t, &r, (const char*) px + (size_t) y0 * pitch, pitch);
+	}
 	int slot = -1;
 	for (int i = 0; i < TEXVER_N && slot < 0; ++i) {
 		if (texVer[i].t == t) slot = i;
@@ -1368,6 +2054,25 @@ void ui_update_texture(SDL_Texture* t, const void* px, int pitch) {
 	++texVer[slot].v;
 }
 
+void ui_update_texture(SDL_Texture* t, const void* px, int pitch) {
+	update_texture_rows(t, px, pitch, 0, 0, true);
+}
+
+void ui_update_texture_rows(SDL_Texture* t, const void* px, int pitch, int y0, int rows) {
+	if (rows <= 0) return;
+	if (y0 < 0) rows += y0, y0 = 0;
+	int th;
+	if (t && SDL_QueryTexture(t, NULL, NULL, NULL, &th) == 0 && y0 + rows > th) rows = th - y0;
+	if (rows > 0) update_texture_rows(t, px, pitch, y0, y0 + rows, true);
+}
+
+/* the same for the interface's own pictures: no colour correction (it's the game's) */
+void ui_update_texture_plain(SDL_Texture* t, const void* px, int pitch) {
+	update_texture_rows(t, px, pitch, 0, 0, false);
+}
+
+static void font_text_raw(int screen, int font, int x, int cy, int capPx, const char* text, SDL_Color c, int align);
+
 /* Retained views (Android: both screens). A view's draw calls are recorded
  * instead of drawn, and at ui_present they're replayed only if they differ
  * from that view's last frame (same calls, same texture contents), with a
@@ -1376,7 +2081,8 @@ void ui_update_texture(SDL_Texture* t, const void* px, int pitch) {
  * showing the last picture. The second screen is drawn by the GPU into the
  * second display's window (android_second_begin/_end) or, failing that, by
  * a software renderer into views[1].surf. */
-enum { OP_IMAGE, OP_PIXELS, OP_FILL, OP_ROUND, OP_TEXT, OP_LABEL, OP_CLIP, OP_NOCLIP };
+enum { OP_IMAGE, OP_PIXELS, OP_FILL, OP_ROUND, OP_TEXT, OP_LABEL, OP_CLIP, OP_NOCLIP, OP_ROUND_TOP };
+static void fill_round_top(int screen, SDL_Rect r, SDL_Color c, int radius);
 typedef struct {
 	int kind, screen;
 	SDL_Texture* const* tex; /* per-view array, as passed in */
@@ -1389,7 +2095,7 @@ typedef struct {
 	char mode[16];
 	char text[256];
 } DrawOp;
-#ifdef __ANDROID__
+#if UI_RETAINED
 typedef struct {
 	DrawOp* ops;
 	int nOps, capOps;
@@ -1401,21 +2107,27 @@ typedef struct {
 } Retained;
 static Retained ret[2];
 static bool replaying;
-
+#endif
+#ifdef __ANDROID__
 static void retained_invalidate(void) {
 	for (int i = 0; i < 2; ++i) ret[i].lastSig = 0;
 }
 #endif
 
 static DrawOp* rec(int screen, int kind) {
-#ifndef __ANDROID__
-	return NULL; /* only Android has retained views */
+#if !UI_RETAINED
+	return NULL; /* only Android and a leased panel have retained views */
 #else
 	if (replaying || screen < 0 || screen >= nScreens || !views[screens[screen].view].retained) return NULL;
 	Retained* rv = &ret[screens[screen].view];
 	if (rv->nOps == rv->capOps) {
-		rv->capOps = rv->capOps ? rv->capOps * 2 : 64;
-		rv->ops = realloc(rv->ops, sizeof(*rv->ops) * rv->capOps);
+		int cap = rv->capOps ? rv->capOps * 2 : 64;
+		DrawOp* ops = realloc(rv->ops, sizeof(*rv->ops) * cap);
+		if (!ops) {
+			static DrawOp dropped; /* (no room: the call is left out of this frame, not drawn past the recording) */
+			return &dropped;
+		}
+		rv->ops = ops, rv->capOps = cap;
 	}
 	DrawOp* o = &rv->ops[rv->nOps++];
 	memset(o, 0, sizeof(*o)); /* zeroed padding: ops are hashed bytewise */
@@ -1431,15 +2143,15 @@ static void rec_tex(DrawOp* o, SDL_Texture* const* tex) {
 	o->texVer = tex_version(o->texv);
 }
 
-#ifdef __ANDROID__
+#if UI_RETAINED
 static uint64_t ops_sig(const Retained* rv) {
 	uint64_t h = 1469598103934665603ull;
 	const unsigned char* p = (const unsigned char*) rv->ops;
 	for (size_t i = 0; i < sizeof(*rv->ops) * rv->nOps; ++i) h = (h ^ p[i]) * 1099511628211ull;
 	h = (h ^ (uint64_t) rv->nOps) * 1099511628211ull;
 	h = (h ^ (uint64_t) cfg->lcdStrength) * 1099511628211ull;
-	h = (h ^ (uint64_t) cfg->shader) * 1099511628211ull;
-	return h ^ (cfg->smooth ? 0x9e3779b97f4a7c15ull : 0);
+	h = (h ^ (uint64_t) shader_choice()) * 1099511628211ull;
+	return h ^ ((uint64_t) cfg->filter * 0x9e3779b97f4a7c15ull);
 }
 
 /* a screenshot wants a view's pixels (only readable while it's being drawn) */
@@ -1461,8 +2173,9 @@ static bool sw_render(int v) {
 	}
 	Uint64 t0 = SDL_GetPerformanceCounter();
 	SDL_Renderer* ren = views[v].ren;
-	bool second = views[v].offwin && !views[v].surf; /* the GPU second screen */
 	int vpY = 0; /* the second screen's viewport's top, in the game window's coordinates */
+#ifdef __ANDROID__
+	bool second = views[v].offwin && !views[v].surf; /* the GPU second screen */
 	if (second) {
 		if (!android_second_begin()) {
 			rv->state = 2; /* no window yet: try again next frame (lastSig unchanged) */
@@ -1479,6 +2192,7 @@ static bool sw_render(int v) {
 	} else if (!views[v].surf) {
 		android_second_restore(); /* SDL's own window surface current again */
 	}
+#endif
 	SDL_RenderSetClipRect(ren, NULL);
 	SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
 	SDL_RenderClear(ren);
@@ -1490,8 +2204,9 @@ static bool sw_render(int v) {
 		case OP_PIXELS: ui_image_pixels(o->screen, o->tex, o->a, o->b, o->mode, o->d); break;
 		case OP_FILL: ui_fill(o->screen, o->r, o->col); break;
 		case OP_ROUND: ui_fill_round(o->screen, o->r, o->col, o->a); break;
+		case OP_ROUND_TOP: fill_round_top(o->screen, o->r, o->col, o->a); break;
 		case OP_TEXT: ui_text(o->screen, o->a, o->b, o->c, o->text, o->col); break;
-		case OP_LABEL: ui_font_text(o->screen, o->d & 15, o->a, o->b, o->c, o->text, o->col, (o->d >> 4) - 1); break;
+		case OP_LABEL: font_text_raw(o->screen, o->d & 15, o->a, o->b, o->c, o->text, o->col, (o->d >> 4) - 1); break;
 		case OP_CLIP: ui_clip(o->screen, &o->r); break;
 		case OP_NOCLIP: ui_clip(o->screen, NULL); break;
 		}
@@ -1504,13 +2219,14 @@ static bool sw_render(int v) {
 		rr.y += vpY;
 		swReadOk = SDL_RenderReadPixels(ren, &rr, SDL_PIXELFORMAT_ABGR8888, swReadDst, swReadPitch) == 0;
 	}
+#ifdef __ANDROID__
 	if (second) {
 		SDL_RenderFlush(ren);
 		android_second_end(); /* stays the current surface until the other view draws */
 		SDL_RenderSetViewport(ren, NULL); /* (queued: applies on the next draw, the game screen's) */
-	} else {
+	} else
+#endif
 		SDL_RenderPresent(ren);
-	}
 	rv->lastSig = sig;
 	rv->sinceDraw = 0;
 	rv->state = 1;
@@ -1532,13 +2248,19 @@ void ui_clip(int screen, const SDL_Rect* clip) {
 	SDL_RenderSetClipRect(views[screens[screen].view].ren, clip);
 }
 
+static int keyCount[2];
+static bool inKey;
+static bool dimmed[2]; /* this frame's brightness layer is on (a present without a redraw must not add it again) */
+static void key_layer(int screen, SDL_Rect r, SDL_Color c);
 void ui_clear(void) {
+	keyCount[0] = keyCount[1] = 0;
+	dimmed[0] = dimmed[1] = false;
 	for (int i = 0; i < nViews; ++i) {
 		if (views[i].retained) continue; /* keeps its last picture; see sw_render */
 		SDL_SetRenderDrawColor(views[i].ren, 0, 0, 0, 255);
 		SDL_RenderClear(views[i].ren);
 	}
-#ifdef __ANDROID__
+#if UI_RETAINED
 	for (int i = 0; i < 2; ++i) ret[i].nOps = 0, ret[i].state = 0;
 #endif
 }
@@ -1556,8 +2278,6 @@ double ui_last_present_ms(int view) {
 
 #ifdef __ANDROID__
 static int syncWant = -1, syncApplied = -2;
-#endif
-#ifdef __ANDROID__
 static int budgetFirst = -1, deferred;
 static Uint64 budgetStart;
 static double budgetMs;
@@ -1624,6 +2344,9 @@ double ui_display_hz(int view) {
 	}
 #endif /* __wasi__ */
 #endif
+#ifdef __3DS__
+	hz = 268111856.0 / 4481136.0; /* (the LCDs' refresh: 4481136 GPU clocks a frame, about 59.831 Hz) */
+#endif
 	if (hz <= 0) {
 		SDL_DisplayMode m;
 		int d = SDL_GetWindowDisplayIndex(views[view].win);
@@ -1637,10 +2360,38 @@ double ui_display_hz(int view) {
 	return hz;
 }
 
+/* This app's brightness for each screen (issue #56), 20..100: a black layer over
+ * everything at the end of the frame (not in screenshots), never the system's
+ * own brightness. */
+static int brightPct[2] = { 100, 100 };
+void ui_brightness(int top, int bottom) {
+	brightPct[0] = SDL_clamp(top, 20, 100);
+	brightPct[1] = SDL_clamp(bottom, 20, 100);
+}
+
+/* tests: told each scripted screenshot's name as it's taken (GBADS_MODULE_TRACE) */
+static void (*shotHook)(const char* name);
+void ui_on_shot(void (*fn)(const char* name)) { shotHook = fn; }
+
 void ui_present(void) {
+	{
+		/* testing (issue #50): GBADS_TEST_PRESENT_STALL=MS,EVERY holds every
+		 * EVERY-th present up for MS ms, as one player's system did */
+		static int stallMs = -1, stallEvery, presents;
+		if (stallMs < 0) {
+			const char* e = getenv("GBADS_TEST_PRESENT_STALL");
+			stallMs = 0;
+			if (e && sscanf(e, "%d,%d", &stallMs, &stallEvery) != 2) stallMs = 0;
+		}
+		if (stallMs > 0 && stallEvery > 0 && ++presents % stallEvery == 0) SDL_Delay((Uint32) stallMs);
+	}
 	if (pendingShot[0]) {
+		if (shotHook) shotHook(pendingShot);
 		ui_screenshot(pendingShot);
 		pendingShot[0] = 0;
+	}
+	for (int s = 0; s < nScreens && s < 2; ++s) {
+		if (brightPct[s] < 100 && !dimmed[s]) dimmed[s] = true, ui_dim(s, (Uint8) (255 * (100 - brightPct[s]) / 100));
 	}
 #ifdef __ANDROID__
 	static Uint64 handover;
@@ -1709,12 +2460,27 @@ void ui_present(void) {
 		frames = 0;
 	}
 #else
+	lastRedraws = 0;
 	for (int i = 0; i < nViews; ++i) {
 		Uint64 vt0 = SDL_GetPerformanceCounter();
-		SDL_RenderPresent(views[i].ren);
+		if (!views[i].retained) {
+			SDL_RenderPresent(views[i].ren);
+			lastRedraws |= 1 << i;
+		}
+#if UI_RETAINED
+		else {
+			/* a leased panel's picture: drawn only when it changed, and
+			 * put on the panel when the panel can take it */
+			bool drawn = sw_render(i);
+			if (drawn) lastRedraws |= 1 << i;
+			drmlease_present(views[i].surf, drawn);
+		}
+#endif
 		lastPresentMs[i] = (double) (SDL_GetPerformanceCounter() - vt0) * 1000.0 / (double) SDL_GetPerformanceFrequency();
 	}
-	lastRedraws = (1 << nViews) - 1;
+#if UI_RETAINED
+	for (int i = 0; i < 2; ++i) ret[i].nOps = 0, ret[i].state = 0;
+#endif
 #endif
 }
 
@@ -1722,8 +2488,9 @@ SDL_Renderer* ui_ren(int screen) {
 	return views[screens[screen].view].ren;
 }
 
-static void fit_rect(const SDL_Rect* area, int w, int h, const char* mode, SDL_Rect* out) {
-	if (!strcmp(mode, "stretch")) {
+/* align: where a picture shorter than the area goes (Screen.align) */
+static void fit_rect_at(const SDL_Rect* area, int w, int h, const char* mode, int align, SDL_Rect* out) {
+	if (!strcmp(mode, "stretch") || !strcmp(mode, "edges")) {
 		*out = *area;
 		return;
 	}
@@ -1735,7 +2502,10 @@ static void fit_rect(const SDL_Rect* area, int w, int h, const char* mode, SDL_R
 	out->w = (int) (w * s);
 	out->h = (int) (h * s);
 	out->x = area->x + (area->w - out->w) / 2;
-	out->y = area->y + (area->h - out->h) / 2;
+	out->y = area->y + (align > 0 ? area->h - out->h : align < 0 ? 0 : (area->h - out->h) / 2);
+}
+static void fit_rect(const SDL_Rect* area, int w, int h, const char* mode, SDL_Rect* out) {
+	fit_rect_at(area, w, h, mode, 0, out);
 }
 
 void ui_image(int screen, SDL_Texture* const* texPerView, int w, int h, const char* mode, const SDL_Rect* areaLocal) {
@@ -1940,18 +2710,274 @@ static SDL_Texture* pipe_pattern(int v, int dw, int dh, int gw, int gh, int sh, 
  * screen pixels per cell when the picture is drawn at a whole multiple
  * (the grid then draws its lines a whole screen pixel each), else 0. */
 static SDL_Texture* shader_mask(int v, int dw, int dh, int gw, int gh, int kc) {
+	int sh = shader_choice();
 	bool small = dw < gw * 3 || dh < gh * 3;
-	if (cfg->shader == SH_GRID || cfg->shader <= SH_OFF || cfg->shader >= SH_COUNT || (cfg->shader == SH_SOFT && small)) {
+	if (sh == SH_GRID || sh <= SH_OFF || sh >= SH_COUNT || (sh == SH_SOFT && small)) {
 		/* (soft cells have no room for their falloff in under 3 screen
 		 * pixels: the fine grid there) */
-		return kc > 0 && !(cfg->shader == SH_SOFT && small) ? pipe_grid(v, gw, gh, kc, cfg->lcdStrength) : pipe_grid_fine(v, dw, dh, gw, gh, cfg->lcdStrength);
+		return kc > 0 && !(sh == SH_SOFT && small) ? pipe_grid(v, gw, gh, kc, cfg->lcdStrength) : pipe_grid_fine(v, dw, dh, gw, gh, cfg->lcdStrength);
 	}
-	return pipe_pattern(v, dw, dh, gw, gh, cfg->shader, cfg->lcdStrength);
+	return pipe_pattern(v, dw, dh, gw, gh, sh, cfg->lcdStrength);
 }
 
-static void draw_pixels(SDL_Renderer* ren, int v, SDL_Texture* src, int w, int h, const SDL_Rect* dstp, int lcd);
+static void draw_pixels(SDL_Renderer* ren, int v, SDL_Texture* src, int w, int h, const SDL_Rect* dstp, int lcd, const UiLayer* layers,
+                        int nLayers);
+static void image_pixels(int screen, SDL_Texture* const* texPerView, int w, int h, const char* mode, int lcd, const UiLayer* layers,
+                         int nLayers);
+
+/* Scale "edges", Edge stretch (a non-linear stretch, as TVs had for 4:3 on
+ * 16:9): the picture fills its area as with Stretch, but the stretch is
+ * uneven along the one direction that would have had black bars (across on a
+ * wide screen, down on a 4:3 one): the middle gets about half of the average
+ * stretch and the edges the rest, so what the eye is on keeps closer to its
+ * shape. The source position for v in [-1, 1] along that direction is
+ * g(v) = A v - (A - 1) v^3 (g(1) = 1; the stretch at the middle is the
+ * average / A, at the edges the average / (3 - 2A)). Set by ui_image_pixels
+ * for draw_pixels, whose copies onto the screen go through put_pic. */
+#define CURVE_MID_SHARE 0.54 /* the middle's share of the extra stretch: 16:9 -> 1.10x in the middle, 1.40x at the edges */
+#define CURVE_STEPS 64       /* strips the picture is drawn in */
+static int curveAxis;        /* 0 none, 1 across, 2 down */
+static double curveA;
+
+static void curve_setup(const SDL_Rect* area, int w, int h) {
+	SDL_Rect fit;
+	double avg = 1;
+	curveAxis = 0;
+	fit_rect_at(area, w, h, "fit", 0, &fit);
+	if (fit.w > 0 && fit.w < area->w) curveAxis = 1, avg = (double) area->w / fit.w;
+	else if (fit.h > 0 && fit.h < area->h) curveAxis = 2, avg = (double) area->h / fit.h;
+	curveA = SDL_min(avg / (1 + CURVE_MID_SHARE * (avg - 1)), 1.4); /* (A < 1.5 keeps g rising) */
+	if (curveA < 1.001) curveAxis = 0; /* bars of a pixel or two: plain stretch */
+}
+
+/* tex (all of it) onto dst: as SDL_RenderCopy, or through the curve */
+static void put_pic(SDL_Renderer* ren, SDL_Texture* tex, const SDL_Rect* dst) {
+	if (!curveAxis) {
+		SDL_RenderCopy(ren, tex, NULL, dst);
+		return;
+	}
+	SDL_Vertex vx[(CURVE_STEPS + 1) * 2];
+	int idx[CURVE_STEPS * 6];
+	const SDL_Color white = { 255, 255, 255, 255 };
+	double A = curveA;
+	for (int i = 0; i <= CURVE_STEPS; ++i) {
+		double t = (double) i / CURVE_STEPS, v = 2 * t - 1;
+		float u = (float) ((1 + A * v - (A - 1) * v * v * v) / 2);
+		u = u < 0 ? 0 : u > 1 ? 1 : u;
+		if (curveAxis == 1) {
+			float x = (float) (dst->x + t * dst->w);
+			vx[2 * i] = (SDL_Vertex) { { x, (float) dst->y }, white, { u, 0 } };
+			vx[2 * i + 1] = (SDL_Vertex) { { x, (float) (dst->y + dst->h) }, white, { u, 1 } };
+		} else {
+			float y = (float) (dst->y + t * dst->h);
+			vx[2 * i] = (SDL_Vertex) { { (float) dst->x, y }, white, { 0, u } };
+			vx[2 * i + 1] = (SDL_Vertex) { { (float) (dst->x + dst->w), y }, white, { 1, u } };
+		}
+	}
+	for (int i = 0; i < CURVE_STEPS; ++i) {
+		int* q = idx + i * 6;
+		q[0] = 2 * i, q[1] = 2 * i + 1, q[2] = 2 * i + 2;
+		q[3] = 2 * i + 1, q[4] = 2 * i + 3, q[5] = 2 * i + 2;
+	}
+	if (SDL_RenderGeometry(ren, tex, vx, (CURVE_STEPS + 1) * 2, idx, CURVE_STEPS * 6) < 0) SDL_RenderCopy(ren, tex, NULL, dst);
+}
+
+/* --- the curve on SDL's software renderer (the web build, regress runs):
+ * its geometry samples nearest only, which drops and doubles pixels when the
+ * stretch isn't even, so the picture is resampled here on the CPU instead.
+ * Sharp: each screen pixel is the average of the source area it covers (what
+ * a GPU's sharp-bilinear does); Smooth: linear between pixel centres. From
+ * the game's own pixels, or the shader's picture at a whole multiple (its grid
+ * drawn in), or the upscaler's result (the web build's, read back). */
+#define CURVE_TAPS 4
+typedef struct {
+	int n, in, axis;  /* output and input length, 0/1/2 as curveAxis for this direction */
+	double A;
+	bool box;
+	int (*tap)[CURVE_TAPS]; /* per output pixel: source index of each tap (-1: none) */
+	int (*wt)[CURVE_TAPS];  /* and its weight, out of 256 */
+} CurveTable;
+static CurveTable curveTabs[2]; /* across, down */
+static uint32_t *curveIn, *curveMid, *curveOut;
+static size_t curveInN, curveMidN, curveOutN;
+static SDL_Texture* curveTex[2];
+static int curveTexW[2], curveTexH[2];
+
+static bool grow(uint32_t** p, size_t* have, size_t n) {
+	if (*have >= n) return true;
+	free(*p);
+	*p = malloc(n * 4);
+	*have = *p ? n : 0;
+	return *p != NULL;
+}
+
+/* where the output edge at t (0..1) falls in the source (0..in) */
+static double curve_edge(const CurveTable* c, double t) {
+	if (!c->axis) return c->in * t;
+	double v = 2 * t - 1;
+	return c->in * (1 + c->A * v - (c->A - 1) * v * v * v) / 2;
+}
+
+static const CurveTable* curve_table(int dir, int n, int in, bool curved, bool box) {
+	CurveTable* c = &curveTabs[dir];
+	int axis = curved ? 1 : 0;
+	double A = curved ? curveA : 1;
+	if (c->tap && c->n == n && c->in == in && c->axis == axis && c->A == A && c->box == box) return c;
+	free(c->tap), free(c->wt);
+	c->n = n, c->in = in, c->axis = axis, c->A = A, c->box = box;
+	c->tap = malloc(sizeof(*c->tap) * n);
+	c->wt = malloc(sizeof(*c->wt) * n);
+	if (!c->tap || !c->wt) {
+		free(c->tap), free(c->wt);
+		c->tap = NULL, c->wt = NULL;
+		return NULL;
+	}
+	for (int i = 0; i < n; ++i) {
+		double w[CURVE_TAPS] = { 0 };
+		int j[CURVE_TAPS];
+		for (int k = 0; k < CURVE_TAPS; ++k) j[k] = -1;
+		if (box) {
+			double a = curve_edge(c, (double) i / n), b = curve_edge(c, (double) (i + 1) / n);
+			if (b - a < 1e-9) b = a + 1e-9;
+			int j0 = (int) floor(a);
+			for (int k = 0; k < CURVE_TAPS && j0 + k < b; ++k) {
+				double lo = SDL_max(a, j0 + k), hi = SDL_min(b, j0 + k + 1.0);
+				if (hi > lo) j[k] = SDL_clamp(j0 + k, 0, in - 1), w[k] = (hi - lo) / (b - a);
+			}
+		} else {
+			double m = (curve_edge(c, (double) i / n) + curve_edge(c, (double) (i + 1) / n)) / 2 - 0.5;
+			int j0 = (int) floor(m);
+			double f = m - j0;
+			j[0] = SDL_clamp(j0, 0, in - 1), w[0] = 1 - f;
+			j[1] = SDL_clamp(j0 + 1, 0, in - 1), w[1] = f;
+		}
+		int sum = 0, big = 0;
+		for (int k = 0; k < CURVE_TAPS; ++k) {
+			c->tap[i][k] = j[k];
+			c->wt[i][k] = j[k] < 0 ? 0 : (int) lround(w[k] * 256);
+			sum += c->wt[i][k];
+			if (c->wt[i][k] > c->wt[i][big]) big = k;
+		}
+		c->wt[i][big] += 256 - sum; /* (the weights add up to 256 exactly) */
+	}
+	return c;
+}
+
+/* one row (or column, with step) of n outputs from src by table t */
+static void curve_run(const CurveTable* t, const uint32_t* src, int sstep, uint32_t* dst, int dstep) {
+	for (int i = 0; i < t->n; ++i) {
+		unsigned r = 0, g = 0, b = 0, a = 0;
+		for (int k = 0; k < CURVE_TAPS; ++k) {
+			int wgt = t->wt[i][k];
+			if (!wgt) continue;
+			uint32_t p = src[t->tap[i][k] * sstep];
+			r += (p & 0xFF) * wgt, g += ((p >> 8) & 0xFF) * wgt, b += ((p >> 16) & 0xFF) * wgt, a += (p >> 24) * wgt;
+		}
+		dst[i * dstep] = ((a >> 8) << 24) | ((b >> 8) << 16) | ((g >> 8) << 8) | (r >> 8);
+	}
+}
+
+static bool ren_software(SDL_Renderer* ren) {
+	SDL_RendererInfo ri;
+	return SDL_GetRendererInfo(ren, &ri) == 0 && !strcmp(ri.name, "software");
+}
+
+static SDL_Texture* shader_mask(int v, int dw, int dh, int gw, int gh, int kc);
+
+/* draw_pixels for the curve on the software renderer; false: couldn't (draw as usual) */
+static int upSlot; /* the upscaler's slot for the picture being drawn: its screen (ui_image_pixels) */
+static bool curve_sw(SDL_Renderer* ren, int v, SDL_Texture* src, int w, int h, const SDL_Rect* dst, int lcd, bool game) {
+	const uint32_t* pix = NULL;
+	int pw = w, ph = h;
+	bool box = cfg->filter != FILTER_SMOOTH;
+	int up = game ? upscale_factor(cfg->filter) : 0;
+	if (up && upscale_run(ren, src, w, h, cfg->filter, upSlot)) {
+		pix = upscale_pixels(&pw, &ph);
+		box = true;
+	}
+	if (!pix) {
+		/* the game's pixels (or with the shader's grid, the picture at a
+		 * whole multiple with the grid drawn in), read back from a target */
+		int k = 1, c = lcd > 1 ? lcd : 1;
+		if (lcd) {
+			k = SDL_max(1, SDL_min(dst->w / w, dst->h / h));
+			if (k * c < 3) k = (3 + c - 1) / c; /* room for the grid's lines */
+			box = true;
+		}
+		pw = w * k, ph = h * k;
+		SDL_Texture* target = pipe_target(v, pw, ph);
+		if (!target || !grow(&curveIn, &curveInN, (size_t) pw * ph)) return false;
+		SDL_Rect clipRect;
+		SDL_RenderGetClipRect(ren, &clipRect);
+		bool clipped = SDL_RenderIsClipEnabled(ren);
+		SDL_RenderSetClipRect(ren, NULL);
+		SDL_SetRenderTarget(ren, target);
+		SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+		SDL_RenderClear(ren);
+		SDL_SetTextureScaleMode(src, SDL_ScaleModeNearest);
+		SDL_RenderCopy(ren, src, NULL, NULL);
+		if (lcd) {
+			SDL_Texture* grid = shader_mask(v, pw, ph, w / c, h / c, k * c);
+			if (grid) SDL_RenderCopy(ren, grid, NULL, NULL);
+		}
+		int rd = SDL_RenderReadPixels(ren, NULL, SDL_PIXELFORMAT_ABGR8888, curveIn, pw * 4);
+		SDL_SetRenderTarget(ren, NULL);
+		if (clipped) SDL_RenderSetClipRect(ren, &clipRect);
+		if (rd != 0) return false;
+		pix = curveIn;
+	}
+	const CurveTable* tx = curve_table(0, dst->w, pw, curveAxis == 1, box);
+	const CurveTable* ty = curve_table(1, dst->h, ph, curveAxis == 2, box);
+	if (!tx || !ty || !grow(&curveMid, &curveMidN, (size_t) dst->w * ph) || !grow(&curveOut, &curveOutN, (size_t) dst->w * dst->h)) return false;
+	for (int y = 0; y < ph; ++y) curve_run(tx, pix + (size_t) y * pw, 1, curveMid + (size_t) y * dst->w, 1);
+	for (int x = 0; x < dst->w; ++x) curve_run(ty, curveMid + x, dst->w, curveOut + x, dst->w);
+	if (!curveTex[v] || curveTexW[v] != dst->w || curveTexH[v] != dst->h) {
+		if (curveTex[v]) SDL_DestroyTexture(curveTex[v]);
+		curveTex[v] = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, dst->w, dst->h);
+		curveTexW[v] = dst->w, curveTexH[v] = dst->h;
+		if (!curveTex[v]) return false;
+		SDL_SetTextureBlendMode(curveTex[v], SDL_BLENDMODE_NONE);
+	}
+	SDL_UpdateTexture(curveTex[v], NULL, curveOut, dst->w * 4);
+	SDL_RenderCopy(ren, curveTex[v], NULL, dst);
+	return true;
+}
 
 void ui_image_pixels(int screen, SDL_Texture* const* texPerView, int w, int h, const char* mode, int lcd) {
+	image_pixels(screen, texPerView, w, h, mode, lcd, NULL, 0);
+}
+
+/* Whether the picture can be drawn from layers (ui_image_pixels_over): not
+ * where it gets filtered before the layers go on (it'd blur into their
+ * edges), so not for Smooth, nor on Android's recorded screens. */
+bool ui_pixels_over_ok(int screen, int w, int h, const char* mode, int lcd) {
+#ifdef __ANDROID__
+	(void) screen, (void) w, (void) h, (void) mode, (void) lcd;
+	return false;
+#else
+	/* (nor under a scaling filter's upscaler or the curved edges, which draw the picture alone) */
+	if (cfg->filter != FILTER_SHARP && (cfg->filter == FILTER_SMOOTH || (lcd & UI_PIX_UPSCALE))) return false;
+	if (!strcmp(mode, "edges")) return false;
+	Screen* s = &screens[screen];
+	SDL_Rect pic = { s->rect.x + s->pic.x, s->rect.y + s->pic.y, s->pic.w, s->pic.h }, dst;
+	fit_rect(&pic, w, h, mode, &dst);
+	int k = SDL_max(1, SDL_min(dst.w / w, dst.h / h));
+	return (dst.w == w * k && dst.h == h * k) || SDL_RenderTargetSupported(views[s->view].ren);
+#endif
+}
+
+void ui_image_pixels_over(int screen, SDL_Texture* const* texPerView, int w, int h, const char* mode, int lcd, const UiLayer* layers,
+                          int nLayers) {
+#ifdef __ANDROID__
+	(void) layers, (void) nLayers;
+	ui_image_pixels(screen, texPerView, w, h, mode, lcd);
+#else
+	image_pixels(screen, texPerView, w, h, mode, lcd, layers, nLayers);
+#endif
+}
+
+static void image_pixels(int screen, SDL_Texture* const* texPerView, int w, int h, const char* mode, int lcd, const UiLayer* layers,
+                         int nLayers) {
 	RECORD(screen, OP_PIXELS) {
 		rec_tex(o, texPerView);
 		o->a = w, o->b = h, o->d = lcd;
@@ -1963,7 +2989,7 @@ void ui_image_pixels(int screen, SDL_Texture* const* texPerView, int w, int h, c
 	SDL_Renderer* ren = views[v].ren;
 	SDL_Texture* src = texPerView[v];
 	SDL_Rect dst, pic = { s->rect.x + s->pic.x, s->rect.y + s->pic.y, s->pic.w, s->pic.h };
-	fit_rect(&pic, w, h, mode, &dst);
+	fit_rect_at(&pic, w, h, mode, s->align, &dst);
 	/* zoom can be wider than the screen: keep it off the other screen */
 	bool clip = dst.x < s->rect.x || dst.y < s->rect.y || dst.x + dst.w > s->rect.x + s->rect.w ||
 	            dst.y + dst.h > s->rect.y + s->rect.h;
@@ -1975,20 +3001,55 @@ void ui_image_pixels(int screen, SDL_Texture* const* texPerView, int w, int h, c
 		if (hadClip) SDL_IntersectRect(&prev, &s->rect, &c); /* inside an existing ui_clip */
 		SDL_RenderSetClipRect(ren, &c);
 	}
-	draw_pixels(ren, v, src, w, h, &dst, lcd);
+	if (!strcmp(mode, "edges")) curve_setup(&pic, w, h);
+	upSlot = screen > 0 ? 1 : 0;
+	draw_pixels(ren, v, src, w, h, &dst, lcd, layers, nLayers);
+	curveAxis = 0;
 	if (clip) SDL_RenderSetClipRect(ren, hadClip ? &prev : NULL);
 }
 
+/* The layers over a picture drawn at (x, y), k screen pixels to each of its own. */
+static void draw_layers(SDL_Renderer* ren, int v, const UiLayer* layers, int n, int x, int y, int k) {
+	for (int i = 0; i < n; ++i) {
+		SDL_Texture* t = layers[i].tex[v];
+		if (!t) continue;
+		SDL_Rect to = { x + layers[i].dst.x * k, y + layers[i].dst.y * k, layers[i].dst.w * k, layers[i].dst.h * k };
+		SDL_SetTextureScaleMode(t, SDL_ScaleModeNearest);
+		SDL_RenderCopy(ren, t, &layers[i].src, &to);
+	}
+}
+
 /* ui_image_pixels' drawing, into dst on the current (screen) target. */
-static void draw_pixels(SDL_Renderer* ren, int v, SDL_Texture* src, int w, int h, const SDL_Rect* dstp, int lcd) {
+static void draw_pixels(SDL_Renderer* ren, int v, SDL_Texture* src, int w, int h, const SDL_Rect* dstp, int lcd, const UiLayer* layers,
+                        int nLayers) {
+	if (!src) return; /* (no texture could be made: not the cached target's last picture, which is another game's) */
 	SDL_Rect dst = *dstp;
+	bool game = lcd & UI_PIX_UPSCALE;
+	lcd &= ~UI_PIX_UPSCALE;
+	if (curveAxis && ren_software(ren) && curve_sw(ren, v, src, w, h, &dst, lcd, game)) return;
+	int up = game ? upscale_factor(cfg->filter) : 0;
+	if (up) {
+		/* the scaling filter's upscaler (issue #89): a GBA picture (the game's,
+		 * or the second screen's: one GBA, two screens) made 2x / 4x on the GPU, then scaled to its place (linear unless it is
+		 * already the size), without the grid. Where the renderer can't
+		 * (not OpenGL ES 2), the picture is drawn as with Sharp. */
+		SDL_Texture* big = upscale_run(ren, src, w, h, cfg->filter, upSlot);
+		if (big) {
+			bool same = dst.w == w * up && dst.h == h * up;
+			SDL_SetTextureScaleMode(big, same ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
+			put_pic(ren, big, &dst);
+			return;
+		}
+	}
+	bool smooth = cfg->filter == FILTER_SMOOTH;
 	int k = SDL_max(1, SDL_min(dst.w / w, dst.h / h));
 	bool exact = dst.w == w * k && dst.h == h * k;
 	int c = lcd > 1 ? lcd : 1; /* source pixels per grid cell, each way */
 	int gw = w / c, gh = h / c;
-	if (!lcd && (exact || cfg->smooth)) {
-		SDL_SetTextureScaleMode(src, cfg->smooth ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
-		SDL_RenderCopy(ren, src, NULL, &dst);
+	if (!lcd && (exact || smooth)) {
+		SDL_SetTextureScaleMode(src, smooth ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+		put_pic(ren, src, &dst);
+		if (exact) draw_layers(ren, v, layers, nLayers, dst.x, dst.y, k);
 		return;
 	}
 	if (lcd && exact && k * c >= 3) {
@@ -1996,27 +3057,28 @@ static void draw_pixels(SDL_Renderer* ren, int v, SDL_Texture* src, int w, int h
 		 * No render-target switch, so tiled GPUs don't have to flush and
 		 * reload the whole framebuffer. */
 		SDL_SetTextureScaleMode(src, SDL_ScaleModeNearest);
-		SDL_RenderCopy(ren, src, NULL, &dst);
+		put_pic(ren, src, &dst);
+		draw_layers(ren, v, layers, nLayers, dst.x, dst.y, k);
 		SDL_Texture* grid = shader_mask(v, dst.w, dst.h, gw, gh, k * c);
-		if (grid) SDL_RenderCopy(ren, grid, NULL, &dst);
+		if (grid) put_pic(ren, grid, &dst);
 		return;
 	}
 	if (lcd && (dst.w < gw * 3 || dst.h < gh * 3)) {
 		/* small cells (a 640x480 screen): the picture as without the grid,
 		 * then a grid made at the screen's resolution on top */
-		draw_pixels(ren, v, src, w, h, &dst, 0);
+		draw_pixels(ren, v, src, w, h, &dst, 0, layers, nLayers);
 		SDL_Texture* grid = shader_mask(v, dst.w, dst.h, gw, gh, 0);
-		if (grid) SDL_RenderCopy(ren, grid, NULL, &dst);
+		if (grid) put_pic(ren, grid, &dst);
 		return;
 	}
 	SDL_Texture* target = SDL_RenderTargetSupported(ren) ? pipe_target(v, w * k, h * k) : NULL;
 	if (!target) {
 		/* no render targets: draw directly, grid on top */
 		SDL_SetTextureScaleMode(src, SDL_ScaleModeNearest);
-		SDL_RenderCopy(ren, src, NULL, &dst);
+		put_pic(ren, src, &dst);
 		if (lcd) {
 			SDL_Texture* grid = shader_mask(v, w * k, h * k, gw, gh, k * c);
-			if (grid) SDL_RenderCopy(ren, grid, NULL, &dst);
+			if (grid) put_pic(ren, grid, &dst);
 		}
 		return;
 	}
@@ -2027,6 +3089,7 @@ static void draw_pixels(SDL_Renderer* ren, int v, SDL_Texture* src, int w, int h
 	SDL_SetRenderTarget(ren, target);
 	SDL_SetTextureScaleMode(src, SDL_ScaleModeNearest);
 	SDL_RenderCopy(ren, src, NULL, NULL);
+	draw_layers(ren, v, layers, nLayers, 0, 0, k);
 	if (lcd) {
 		SDL_Texture* grid = shader_mask(v, w * k, h * k, gw, gh, k * c);
 		if (grid) SDL_RenderCopy(ren, grid, NULL, NULL);
@@ -2034,16 +3097,17 @@ static void draw_pixels(SDL_Renderer* ren, int v, SDL_Texture* src, int w, int h
 	SDL_SetRenderTarget(ren, NULL);
 	if (clipped) SDL_RenderSetClipRect(ren, &clipRect);
 	SDL_SetTextureScaleMode(target, exact ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
-	SDL_RenderCopy(ren, target, NULL, &dst);
+	put_pic(ren, target, &dst);
 }
 
 SDL_Rect ui_image_rect(int screen, int w, int h, const char* mode) {
 	SDL_Rect area = screens[screen].pic, dst;
-	fit_rect(&area, w, h, mode, &dst);
+	fit_rect_at(&area, w, h, mode, screens[screen].align, &dst);
 	return dst;
 }
 
 void ui_fill(int screen, SDL_Rect r, SDL_Color c) {
+	if (!inKey) key_layer(screen, r, c);
 	RECORD(screen, OP_FILL) {
 		o->r = r, o->col = c;
 		return;
@@ -2061,7 +3125,17 @@ void ui_dim(int screen, Uint8 alpha) {
 }
 
 float ui_px(int screen) {
+#ifdef __3DS__
+	/* (240 lines a screen: the unit as it is, 1.25, or nothing fits) */
+	return screens[screen].rect.h / 192.0f;
+#else
+	if (stripMode && screen == 0) return stripPx;
+	/* the game list on one display: on a part much taller than wide its sizes follow the
+	 * width, so the header's buttons fit (GEN-19) */
+	if (oneDisplay && face == UI_FACE_LIST && screen == ui_touch_screen())
+		return SDL_max(2.0f, SDL_min(screens[screen].rect.h / 192.0f, screens[screen].rect.w / 160.0f));
 	return SDL_max(2.0f, screens[screen].rect.h / 192.0f);
+#endif
 }
 
 int ui_text_width(const char* s, int px) {
@@ -2104,6 +3178,7 @@ void ui_text_center(int screen, int cx, int y, int px, const char* s, SDL_Color 
 }
 
 SDL_Surface* image_load(const char* path); /* image.c */
+const char* image_why(const char* path); /* image.c */
 
 SDL_Surface* image_load_mem(const unsigned char* data, size_t size); /* image.c */
 
@@ -2146,48 +3221,688 @@ static bool file_there(const char* p) {
 	return f != NULL;
 }
 
-SDL_Surface* ui_logo_surface(const Config* c, const char* code, bool* pixelArt) {
-	char path[1200];
-	const char* exts[] = { "png", "bmp" };
-	for (int i = 0; i < 2; ++i) {
-		snprintf(path, sizeof(path), "%s/logos/%.4s.%s", c->assetDir, code, exts[i]);
-		if (file_there(path)) {
-			*pixelArt = false;
-			return image_load(path);
-		}
+/* The ROM file's own CRC32: the game's logo is per file for the games where
+ * romhacks share a code. Reading a whole ROM is slow (a list of fifty
+ * Pokémon ROMs read them all, again at every return to the list), so it's
+ * read only for a game whose logo is being shown (compute), kept for every
+ * file (path, size, date) in <state_dir>/romcrc.cache, and a prefetch for
+ * the others just waits until it's known. 0 if not known / not readable. */
+uint32_t doCrc32(const void* buf, size_t size);
+typedef struct { char path[600]; long long size, mtime; uint32_t crc; } FileCrc;
+#define FILE_CRC_MAX 512
+static FileCrc fileCrc[FILE_CRC_MAX];
+static int nFileCrc;
+static bool fileCrcLoaded;
+static char fileCrcPath[1200];
+static pthread_mutex_t fileCrcLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t fileCrcWake = PTHREAD_COND_INITIALIZER;
+/* (fileCrcLock held for all of these) */
+static void file_crc_load(const Config* c) {
+	if (fileCrcLoaded) return;
+	fileCrcLoaded = true;
+	snprintf(fileCrcPath, sizeof(fileCrcPath), "%s/romcrc.cache", c->stateDir);
+	FILE* f = fopen(fileCrcPath, "r");
+	if (!f) return;
+	char line[1400];
+	while (nFileCrc < FILE_CRC_MAX && fgets(line, sizeof(line), f)) {
+		FileCrc e;
+		unsigned crc;
+		int off = 0;
+		if (sscanf(line, "%lld %lld %x %n", &e.size, &e.mtime, &crc, &off) < 3 || !off) continue;
+		line[strcspn(line, "\r\n")] = 0;
+		snprintf(e.path, sizeof(e.path), "%s", line + off);
+		e.crc = crc;
+		fileCrc[nFileCrc++] = e;
 	}
-	const MapProfile* prof = profile_find(code);
-	if (prof && prof->logo.rev) snprintf(path, sizeof(path), "%s/logos/%.4s-r%d.png", c->stateDir, code, prof->logo.rev);
-	else snprintf(path, sizeof(path), "%s/logos/%.4s.png", c->stateDir, code);
-	*pixelArt = true;
-	return image_load(path);
+	fclose(f);
+}
+static const FileCrc* file_crc_find(const char* rom, const struct stat* st) {
+	for (int i = 0; i < nFileCrc; ++i)
+		if (fileCrc[i].size == st->st_size && fileCrc[i].mtime == st->st_mtime && !strcmp(fileCrc[i].path, rom)) return &fileCrc[i];
+	return NULL;
+}
+static bool fileCrcDirty;
+static void file_crc_put(const char* rom, const struct stat* st, uint32_t crc) {
+	FileCrc e = { .size = st->st_size, .mtime = st->st_mtime, .crc = crc };
+	snprintf(e.path, sizeof(e.path), "%s", rom);
+	int at = nFileCrc < FILE_CRC_MAX ? nFileCrc++ : 0; /* (full: the oldest slot) */
+	for (int i = 0; i < nFileCrc; ++i)
+		if (!strcmp(fileCrc[i].path, rom)) at = i; /* (the file changed: its entry again) */
+	fileCrc[at] = e;
+	if (crc) fileCrcDirty = true; /* (one that couldn't be read is remembered for this run only) */
+}
+/* The cache file, written with the lock NOT held: the list asks for checksums
+ * on the main thread, and a write to a busy SD card must not hold it up. */
+static pthread_mutex_t fileCrcWriteLock = PTHREAD_MUTEX_INITIALIZER;
+static void file_crc_flush(void) {
+	pthread_mutex_lock(&fileCrcWriteLock);
+	pthread_mutex_lock(&fileCrcLock);
+	char* text = NULL;
+	char path[sizeof(fileCrcPath)];
+	if (fileCrcDirty) {
+		fileCrcDirty = false;
+		snprintf(path, sizeof(path), "%s", fileCrcPath);
+		size_t cap = (size_t) nFileCrc * 1400 + 16, len = 0;
+		text = malloc(cap);
+		for (int i = 0; text && i < nFileCrc; ++i)
+			if (fileCrc[i].crc) len += (size_t) snprintf(text + len, cap - len, "%lld %lld %08X %s\n", fileCrc[i].size, fileCrc[i].mtime, fileCrc[i].crc, fileCrc[i].path);
+		if (text) text[len] = 0;
+	}
+	pthread_mutex_unlock(&fileCrcLock);
+	if (text) {
+		FILE* f = fopen(path, "w");
+		if (f) {
+			fputs(text, f);
+			fclose(f);
+		}
+		free(text);
+	}
+	pthread_mutex_unlock(&fileCrcWriteLock);
 }
 
-bool ui_load_logo(const Config* c, const char* rom, const char* code, SDL_Texture* tex[2], int* w, int* h,
-                  bool* pixelArt) {
+static uint32_t file_crc_read(const char* rom) {
+	size_t n = 0;
+	uint8_t* buf = emu_rom_read_all(rom, &n);
+	uint32_t crc = buf ? doCrc32(buf, n) : 0;
+	free(buf);
+	return crc;
+}
+
+/* In the game list (ui_file_crc_async) a checksum that isn't known yet is
+ * worked out on a thread of its own, the newest request first (the game under
+ * the cursor), and the list reloads its logos when one is done. Reading a
+ * 16 MB Pokemon ROM from the SD card on the main thread, as the first look at
+ * each file used to, stopped the list for a good part of a second. */
+#define FILE_CRC_QUEUE 64
+static char fileCrcQueue[FILE_CRC_QUEUE][1200];
+static int nFileCrcQueue;
+static char fileCrcBusy[1200];
+static bool fileCrcAsync, fileCrcThread;
+static volatile unsigned fileCrcGen;
+
+static void* file_crc_worker(void* arg) {
+	(void) arg;
+	trace_thread("gbads-filecrc");
+#ifndef __wasi__
+	setpriority(PRIO_PROCESS, (id_t) syscall(SYS_gettid), 10); /* (below the list, above the logo extraction's 19) */
+#endif
+	pthread_mutex_lock(&fileCrcLock);
+	for (;;) {
+		while (!nFileCrcQueue) pthread_cond_wait(&fileCrcWake, &fileCrcLock);
+		char rom[1200];
+		snprintf(rom, sizeof(rom), "%s", fileCrcQueue[--nFileCrcQueue]); /* (the newest) */
+		snprintf(fileCrcBusy, sizeof(fileCrcBusy), "%s", rom);
+		struct stat st;
+		bool ok = stat(rom, &st) == 0 && !file_crc_find(rom, &st);
+		pthread_mutex_unlock(&fileCrcLock);
+		uint32_t crc = ok ? file_crc_read(rom) : 0;
+		pthread_mutex_lock(&fileCrcLock);
+		if (ok) file_crc_put(rom, &st, crc);
+		fileCrcBusy[0] = 0;
+		++fileCrcGen;
+		pthread_mutex_unlock(&fileCrcLock);
+		file_crc_flush();
+		pthread_mutex_lock(&fileCrcLock);
+	}
+	return NULL;
+}
+
+void ui_file_crc_async(bool on) {
+#ifndef __wasi__
+	/* (not with GBADS_SYNC: the regression tests want it done there and then) */
+	fileCrcAsync = on && !(getenv("GBADS_SYNC") && atoi(getenv("GBADS_SYNC")));
+#else
+	(void) on;
+#endif
+}
+
+uint32_t ui_file_crc_generation(void) {
+	return __atomic_load_n(&fileCrcGen, __ATOMIC_SEQ_CST);
+}
+
+bool ui_file_crc_pending(void) {
+	pthread_mutex_lock(&fileCrcLock);
+	bool p = nFileCrcQueue > 0 || fileCrcBusy[0];
+	pthread_mutex_unlock(&fileCrcLock);
+	return p;
+}
+
+/* 0 if it isn't known (compute false), or can't be read. *pending: it's being
+ * worked out (the list asked for it: ask again when ui_file_crc_generation moves). */
+static uint32_t rom_file_crc_ex(const Config* c, const char* rom, bool compute, bool* pending) {
+	struct stat st;
+	if (pending) *pending = false;
+	if (!rom || !*rom || stat(rom, &st)) return 0;
+	pthread_mutex_lock(&fileCrcLock);
+	file_crc_load(c);
+	const FileCrc* hit = file_crc_find(rom, &st);
+	if (hit) {
+		uint32_t crc = hit->crc;
+		pthread_mutex_unlock(&fileCrcLock);
+		return crc;
+	}
+	if (!compute) {
+		pthread_mutex_unlock(&fileCrcLock);
+		return 0;
+	}
+	if (fileCrcAsync) {
+		bool queued = !strcmp(fileCrcBusy, rom);
+		for (int i = 0; i < nFileCrcQueue && !queued; ++i) queued = !strcmp(fileCrcQueue[i], rom);
+		if (!queued) {
+			if (nFileCrcQueue == FILE_CRC_QUEUE) { /* (full: the oldest goes) */
+				memmove(fileCrcQueue[0], fileCrcQueue[1], sizeof(fileCrcQueue[0]) * (FILE_CRC_QUEUE - 1));
+				--nFileCrcQueue;
+			}
+			snprintf(fileCrcQueue[nFileCrcQueue++], sizeof(fileCrcQueue[0]), "%s", rom);
+		} else {
+			/* asked for again: the one under the cursor is first */
+			for (int i = 0; i < nFileCrcQueue; ++i) {
+				if (strcmp(fileCrcQueue[i], rom)) continue;
+				char tmp[1200];
+				snprintf(tmp, sizeof(tmp), "%s", fileCrcQueue[i]);
+				memmove(fileCrcQueue[i], fileCrcQueue[i + 1], sizeof(fileCrcQueue[0]) * (nFileCrcQueue - i - 1));
+				snprintf(fileCrcQueue[nFileCrcQueue - 1], sizeof(fileCrcQueue[0]), "%s", tmp);
+				break;
+			}
+		}
+		if (!fileCrcThread) {
+			pthread_t t;
+			fileCrcThread = pthread_create(&t, NULL, file_crc_worker, NULL) == 0;
+			if (fileCrcThread) pthread_detach(t);
+		}
+		if (fileCrcThread) {
+			pthread_cond_signal(&fileCrcWake);
+			pthread_mutex_unlock(&fileCrcLock);
+			if (pending) *pending = true;
+			return 0;
+		}
+		/* (no thread: now, below) */
+	}
+	pthread_mutex_unlock(&fileCrcLock);
+	uint32_t crc = file_crc_read(rom);
+	pthread_mutex_lock(&fileCrcLock);
+	if (crc) file_crc_put(rom, &st, crc);
+	pthread_mutex_unlock(&fileCrcLock);
+	file_crc_flush();
+	return crc;
+}
+static uint32_t rom_file_crc(const Config* c, const char* rom, bool compute) {
+	return rom_file_crc_ex(c, rom, compute, NULL);
+}
+
+/* A release's extracted logo already in logos/ that isn't like the release's (GEN-24): made
+ * by a version from before that rule from a ROM GBA DS doesn't know (a translation's title
+ * over the logo's layer: junk). Deleted, so it's made again (from a ROM it's like, or the
+ * game's name shows). Each file looked at once a run. */
+static void extracted_vet(const char* code, const char* path) {
+	static char (*seen)[1200];
+	static int nSeen, capSeen;
+	for (int i = 0; i < nSeen; ++i) {
+		if (!strcmp(seen[i], path)) return;
+	}
+	if (!file_there(path)) return;
+	if (nSeen == capSeen) {
+		int cap = capSeen ? capSeen * 2 : 32;
+		char (*t)[1200] = realloc(seen, sizeof(*seen) * cap);
+		if (!t) return;
+		seen = t, capSeen = cap;
+	}
+	snprintf(seen[nSeen++], sizeof(*seen), "%s", path);
+	SDL_Surface* s = image_load(path);
+	SDL_Surface* c = s ? SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ABGR8888, 0) : NULL; /* (R, G, B, A bytes) */
+	if (s) SDL_FreeSurface(s);
+	if (!c) return;
+	uint8_t* rgba = malloc((size_t) c->w * c->h * 4);
+	int dist = 0, like = -1;
+	if (rgba) {
+		for (int y = 0; y < c->h; ++y) memcpy(rgba + (size_t) y * c->w * 4, (uint8_t*) c->pixels + (size_t) y * c->pitch, (size_t) c->w * 4);
+		like = logo_print_check(code, rgba, c->w, c->h, &dist);
+	}
+	if (like == 0) {
+		fprintf(stderr, "logo: %s (%dx%d) isn't like the release's logo (print %d.%03d off; made from a ROM GBA DS "
+		                "doesn't know): deleted, to be made again\n",
+		        path, c->w, c->h, dist / 1000, dist % 1000);
+		remove(path);
+		seen[--nSeen][0] = 0; /* (looked at again once it's made again) */
+	}
+	free(rgba);
+	SDL_FreeSurface(c);
+}
+
+/* The extracted logo's file (whether it exists yet or not): logo_cache_path's.
+ * False when the ROM file's checksum (profile logoPerRom) isn't known yet and
+ * isn't being asked for (compute): nothing to look for, or make, yet. */
+static bool extracted_path_for(const Config* c, const char* rom, const char* code, uint32_t crc, char* path, size_t n,
+                               bool compute) {
+	const MapProfile* prof = profile_find(code);
+	uint32_t fileCrc = 0;
+	if (prof && prof->logoPerRom) {
+		bool pending;
+		fileCrc = rom_file_crc_ex(c, rom, compute, &pending);
+		if (!fileCrc && pending) { /* (the game list: the checksum's being worked out; no path yet) */
+			path[0] = 0;
+			return false;
+		}
+		if (!fileCrc && !compute) return false;
+	}
+	logo_cache_path(c->stateDir, code, crc, fileCrc, path, n);
+	if (!fileCrc && !logo_mod_crc(code, crc)) extracted_vet(code, path);
+	return true;
+}
+static void extracted_path(const Config* c, const char* rom, const char* code, uint32_t crc, char* path, size_t n) {
+	extracted_path_for(c, rom, code, crc, path, n, true);
+}
+
+#ifdef GBADS_BENCH
+/* The game's own logo made now, if it isn't yet (the test bench, before its timing). */
+void ui_logo_prepare(const Config* c, const char* rom) {
+	uint8_t h[0xB0];
+	if (!emu_rom_header(rom, h, sizeof(h))) return;
+	char code[5] = { (char) h[0xAC], (char) h[0xAD], (char) h[0xAE], (char) h[0xAF], 0 };
 	char path[1200];
-	/* a file the user supplied wins */
-	const char* exts[] = { "png", "bmp" };
-	for (int i = 0; i < 2; ++i) {
-		snprintf(path, sizeof(path), "%s/logos/%.4s.%s", c->assetDir, code, exts[i]);
-		if (file_there(path)) {
-			*pixelArt = false;
-			return ui_load_image(path, tex, w, h, true);
+	snprintf(path, sizeof(path), "%s/logos", c->stateDir);
+	mkdirs(path);
+	extracted_path(c, rom, code, 0, path, sizeof(path)); /* (by its code: the bench's games have one) */
+	struct stat st;
+	if (stat(path, &st) == 0) return;
+	Uint32 t0 = SDL_GetTicks();
+	bool ok = logo_extract(rom, code, path);
+	fprintf(stderr, "logo: %s %s in %u ms (before the bench's timing)\n", code, ok ? "made" : "not made", (unsigned) (SDL_GetTicks() - t0));
+}
+#endif
+
+/* The player's own logo for the game: <asset_dir>/logos/<CODE>.png|.bmp|.jpg|.webp. */
+static bool own_logo(const Config* c, const char* code, char* path, size_t n) {
+	const char* exts[] = { "png", "bmp", "jpg", "jpeg", "webp" };
+	for (int i = 0; i < 5; ++i) {
+		snprintf(path, n, "%s/logos/%.4s.%s", c->assetDir, code, exts[i]);
+		if (file_there(path)) return true;
+	}
+	return false;
+}
+
+/* A name's title: lower case, cut at its first "(" or "[" (the type info:
+ * region, revision, dump flags), spaces at its end dropped. */
+static void title_key(const char* name, size_t len, char* out, size_t n) {
+	size_t o = 0;
+	for (size_t i = 0; i < len && name[i] && name[i] != '(' && name[i] != '[' && o + 1 < n; ++i)
+		out[o++] = (char) SDL_tolower((unsigned char) name[i]);
+	while (o > 0 && (out[o - 1] == ' ' || out[o - 1] == '_')) --o;
+	out[o] = 0;
+}
+
+/* logo_folder's image files, listed once (and again when it changes). */
+static struct {
+	char dir[512];
+	time_t mtime;
+	char** names;
+	int n;
+} logoDir;
+
+static void logo_dir_list(const char* dir) {
+	struct stat st;
+	if (stat(dir, &st) != 0) st.st_mtime = 0;
+	if (logoDir.names && !strcmp(logoDir.dir, dir) && logoDir.mtime == st.st_mtime) return;
+	for (int i = 0; i < logoDir.n; ++i) free(logoDir.names[i]);
+	free(logoDir.names);
+	logoDir.names = NULL, logoDir.n = 0;
+	snprintf(logoDir.dir, sizeof(logoDir.dir), "%s", dir);
+	logoDir.mtime = st.st_mtime;
+	DIR* d = opendir(dir);
+	if (!d) return;
+	int cap = 0;
+	struct dirent* e;
+	while ((e = readdir(d))) {
+		const char* dot = strrchr(e->d_name, '.');
+		if (!dot || (strcasecmp(dot, ".png") && strcasecmp(dot, ".jpg") && strcasecmp(dot, ".jpeg") && strcasecmp(dot, ".webp"))) continue;
+		if (logoDir.n == cap) {
+			cap = cap ? cap * 2 : 256;
+			char** nn = realloc(logoDir.names, sizeof(char*) * cap);
+			if (!nn) break;
+			logoDir.names = nn;
+		}
+		char* name = strdup(e->d_name);
+		if (name) logoDir.names[logoDir.n++] = name;
+	}
+	closedir(d);
+}
+
+/* A scraped logo (GEN-11): in logo_folder, the image whose name is the ROM
+ * file's, whatever type info either has: "Game Name (USA).png",
+ * "Game Name.jpg" and "Game Name-marquee.png" all go with
+ * "Game Name (USA) (Rev 1).gba". Best first: the ROM's whole name, then
+ * the same title, then the title with -marquee / -wheel / -logo, then with
+ * any other -suffix; PNG or WebP before JPG (they can be transparent); then by name. */
+static bool scraped_logo(const Config* c, const char* rom, char* path, size_t n) {
+	if (!c->logoFolder[0] || !rom || !rom[0]) return false;
+	const char* base = strrchr(rom, '/');
+	base = base ? base + 1 : rom;
+	const char* rdot = strrchr(base, '.');
+	size_t rlen = rdot && rdot != base ? (size_t) (rdot - base) : strlen(base);
+	char rkey[512];
+	title_key(base, rlen, rkey, sizeof(rkey));
+	size_t klen = strlen(rkey);
+	if (!klen) return false;
+	logo_dir_list(c->logoFolder);
+	int best = -1, bestScore = 1 << 30;
+	for (int i = 0; i < logoDir.n; ++i) {
+		const char* f = logoDir.names[i];
+		const char* fdot = strrchr(f, '.');
+		size_t flen = (size_t) (fdot - f);
+		char fkey[512];
+		title_key(f, flen, fkey, sizeof(fkey));
+		int rank;
+		if (flen == rlen && !strncasecmp(f, base, rlen)) rank = 0;
+		else if (!strcmp(fkey, rkey)) rank = 1;
+		else if (!strncmp(fkey, rkey, klen) && (fkey[klen] == '-' || fkey[klen] == '_' || fkey[klen] == '.')) {
+			const char* tail = fkey + klen + 1;
+			rank = !strcmp(tail, "marquee") || !strcmp(tail, "wheel") || !strcmp(tail, "logo") ? 2 : 3;
+		} else continue;
+		int score = rank * 2 + (strcasecmp(fdot, ".png") && strcasecmp(fdot, ".webp") ? 1 : 0); /* PNG and WebP can be transparent */
+		if (score < bestScore || (score == bestScore && strcmp(f, logoDir.names[best]) < 0)) best = i, bestScore = score;
+	}
+	if (best < 0) return false;
+	snprintf(path, n, "%s/%s", c->logoFolder, logoDir.names[best]);
+	return true;
+}
+
+/* A pixel unlike the background: any alpha, or, in a JPEG (no alpha to cut
+ * by), a colour away from its top-left corner's (JPEG noise allowed for). */
+static bool drawn_px(const uint8_t* p, const uint8_t* bg) {
+	if (!bg) return p[3] != 0;
+	return abs(p[0] - bg[0]) > 24 || abs(p[1] - bg[1]) > 24 || abs(p[2] - bg[2]) > 24;
+}
+
+/* What's drawn, the rest cut away: a PNG's transparent padding, or a
+ * JPEG's plain border (its background inside the logo's box stays). A PNG
+ * with no transparency is kept whole: its background is the logo's. */
+static SDL_Surface* trim_alpha(SDL_Surface* s, bool jpeg) {
+	uint8_t corner[4];
+	memcpy(corner, s->pixels, 4);
+	const uint8_t* bg = jpeg ? corner : NULL;
+	int x0 = s->w, y0 = s->h, x1 = -1, y1 = -1;
+	for (int y = 0; y < s->h; ++y) {
+		const uint8_t* row = (const uint8_t*) s->pixels + (size_t) y * s->pitch;
+		for (int x = 0; x < s->w; ++x) {
+			if (!drawn_px(row + x * 4, bg)) continue;
+			if (x < x0) x0 = x;
+			if (x > x1) x1 = x;
+			if (y < y0) y0 = y;
+			y1 = y;
+		}
+	}
+	if (x1 < 0 || (x0 == 0 && y0 == 0 && x1 == s->w - 1 && y1 == s->h - 1)) return s;
+	SDL_Surface* t = SDL_CreateRGBSurfaceWithFormat(0, x1 - x0 + 1, y1 - y0 + 1, 32, SDL_PIXELFORMAT_RGBA32);
+	if (!t) return s;
+	for (int y = 0; y < t->h; ++y)
+		memcpy((uint8_t*) t->pixels + (size_t) y * t->pitch, (const uint8_t*) s->pixels + (size_t) (y0 + y) * s->pitch + (size_t) x0 * 4, (size_t) t->w * 4);
+	SDL_FreeSurface(s);
+	return t;
+}
+
+/* s resampled to w x h: each output pixel the average of the source pixels
+ * it covers (weighted by alpha, so transparent edges don't darken), or the
+ * nearest one when it's enlarged. RGBA32 in and out. */
+SDL_Surface* ui_resample(const SDL_Surface* s, int w, int h) {
+	SDL_Surface* o = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_RGBA32);
+	if (!o) return NULL;
+	rgba_resample(s->pixels, s->w, s->h, s->pitch, o->pixels, w, h, o->pitch); /* (rgba.c) */
+	return o;
+}
+
+/* What the last logo choice was, for bug reports (which file, or why a custom
+ * one wasn't used), and for the log: each game's once, and again when it
+ * changes. The game list asks for the games around the selection too, so the
+ * notes alternate: the last 64 logged are remembered (by a hash), not only
+ * the one before, or every move of the selection logged them all again. */
+static char logoNote[1400];
+static char logoBad[1200]; /* the last custom logo that couldn't be read */
+static uint64_t logoLogged[64];
+static unsigned logoLoggedNext;
+static void logo_note(const char* fmt, ...) {
+	char s[sizeof(logoNote)];
+	va_list ap;
+	va_start(ap, fmt);
+	vsnprintf(s, sizeof(s), fmt, ap);
+	va_end(ap);
+	snprintf(logoNote, sizeof(logoNote), "%s", s);
+	uint64_t h = 14695981039346656037ull; /* (FNV-1a) */
+	for (const char* p = s; *p; ++p) h = (h ^ (unsigned char) *p) * 1099511628211ull;
+	h |= 1; /* (never 0, the empty slot) */
+	for (size_t i = 0; i < sizeof(logoLogged) / sizeof(logoLogged[0]); ++i)
+		if (logoLogged[i] == h) return;
+	logoLogged[logoLoggedNext++ % (sizeof(logoLogged) / sizeof(logoLogged[0]))] = h;
+	fprintf(stderr, "logo: %s\n", s);
+}
+
+const char* ui_logo_note(void) {
+	return logoNote[0] ? logoNote : "none yet";
+}
+
+/* The last scraped logo made, kept: making it means reading a big PNG. */
+static struct {
+	char src[1200];
+	int refH, pixelate;
+	SDL_Surface* s;
+	int sub;
+	bool provisional;
+} scrapedCache;
+static bool scrapedProvisional;
+
+/* The player's own or a scraped logo sized as the game's own (GEN-11): as
+ * tall as the extracted logo (refH GBA pixels; until that exists, within LOGO_BOX_W x LOGO_BOX_H),
+ * never wider than the GBA screen. Pixelated: one pixel per GBA pixel (*sub
+ * 1); otherwise LOGO_SUB pixels per GBA pixel, the same size on the screen. */
+#define LOGO_BOX_W 224
+#define LOGO_BOX_H 64
+static SDL_Surface* sized_surface(const Config* c, const char* rom, const char* src, const char* code, uint32_t crc,
+                                  int* sub) {
+	char ref[1200];
+	extracted_path(c, rom, code, crc, ref, sizeof(ref));
+	int refH = 0;
+	SDL_Surface* r = image_load(ref);
+	if (r) refH = r->h, SDL_FreeSurface(r);
+	if (scrapedCache.s && !strcmp(scrapedCache.src, src) && scrapedCache.refH == refH && scrapedCache.pixelate == (c->customLogos == CL_PIXELATED)) {
+		*sub = scrapedCache.sub;
+		scrapedProvisional = scrapedCache.provisional;
+		return SDL_DuplicateSurface(scrapedCache.s);
+	}
+	SDL_Surface* img = image_load(src);
+	if (!img) {
+		snprintf(logoBad, sizeof(logoBad), "%s", src);
+		logo_note("%s can't be read: %s; the game's own logo instead", src, image_why(src));
+		return NULL;
+	}
+	const char* ext = strrchr(src, '.');
+	img = trim_alpha(img, ext && (!strcasecmp(ext, ".jpg") || !strcasecmp(ext, ".jpeg")));
+	float gw, gh; /* the size in GBA pixels */
+	if (refH > 0) {
+		gh = (float) SDL_min(refH, GBA_H);
+		gw = (float) img->w * gh / img->h;
+		if (gw > GBA_W) gw = GBA_W, gh = (float) img->h * GBA_W / img->w;
+	} else {
+		float sc = SDL_min((float) LOGO_BOX_W / img->w, (float) LOGO_BOX_H / img->h);
+		gw = img->w * sc, gh = img->h * sc;
+	}
+	int k = c->customLogos == CL_PIXELATED ? 1 : LOGO_SUB;
+	int w = SDL_max(1, (int) lroundf(gw * k)), h = SDL_max(1, (int) lroundf(gh * k));
+	SDL_Surface* o = ui_resample(img, w, h);
+	SDL_FreeSurface(img);
+	if (!o) return NULL;
+	if (scrapedCache.s) SDL_FreeSurface(scrapedCache.s);
+	snprintf(scrapedCache.src, sizeof(scrapedCache.src), "%s", src);
+	scrapedCache.refH = refH, scrapedCache.pixelate = c->customLogos == CL_PIXELATED;
+	scrapedCache.s = o, scrapedCache.sub = k, scrapedCache.provisional = refH <= 0;
+	*sub = k;
+	scrapedProvisional = refH <= 0;
+	return SDL_DuplicateSurface(o);
+}
+
+/* A screen of two lines on every screen (a start-up that would otherwise look
+ * like a hang); not in the regression tests (GBADS_SYNC). */
+void ui_notice(const char* title, const char* line) {
+	if (getenv("GBADS_SYNC") && atoi(getenv("GBADS_SYNC"))) return;
+	ui_events(); /* (keeps the system from thinking the app has hung) */
+	ui_clear();
+	for (int scr = 0; scr < nScreens; ++scr) {
+		SDL_Rect r = screens[scr].rect;
+		float px = ui_px(scr);
+		ui_fill(scr, (SDL_Rect) { 0, 0, r.w, r.h }, ui_accent_color(AC_BG));
+		ui_label(scr, r.w / 2, r.h / 2 - px * 6, px * 6, title, (SDL_Color) { 236, 236, 244, 255 });
+		if (line && *line) ui_font_text(scr, TF_BODY, r.w / 2, r.h / 2 + px * 8, px * 4, line, (SDL_Color) { 140, 140, 172, 255 }, 0);
+	}
+	ui_present();
+	ui_events();
+}
+
+/* A game about to start whose logo is its own file's (profile logoPerRom) needs the
+ * ROM file's checksum, which is read once and kept (romcrc.cache). Left to the first
+ * frames it froze the game for seconds (the whole file read and summed from the SD
+ * card), so it's done here, with a screen saying so, before the game starts. */
+void ui_game_prepare(const Config* c, const char* rom) {
+	double tPrep = trace_ms();
+	uint8_t h[EMU_HEADER_MAX];
+	char code[5];
+	if (!rom || !emu_rom_header(rom, h, sizeof(h)) || !emu_rom_code(h, sizeof(h), code)) return;
+	const MapProfile* prof = profile_find(code);
+	if (!prof || !prof->logoPerRom) return;
+	/* what the first start of a ROM file has to do: sum the file (above), and
+	 * extract its logo (a hidden copy of the game run to its title screen: seconds
+	 * of CPU on the device, which, done beside the running game, froze it) */
+	bool needCrc = !rom_file_crc(c, rom, false);
+	char logoFile[1200] = "";
+	bool needLogo = false;
+	if (!needCrc && ui_logo_source(c, rom, code, 0, logoFile, sizeof(logoFile)) == LOGO_EXTRACTED) needLogo = !file_there(logoFile) && !logo_failed(logoFile);
+	if (!needCrc && !needLogo) return;
+	trace("game prepare: first start of this ROM file (checksum %s, logo %s)", needCrc ? "needed" : "known", needLogo ? "needed" : "there");
+	ui_notice("Initializing game...", tr("Only the first time for each game"));
+	if (needCrc) {
+		fprintf(stderr, "initializing %s: reading the ROM for its checksum\n", rom);
+		rom_file_crc(c, rom, true);
+		if (ui_logo_source(c, rom, code, 0, logoFile, sizeof(logoFile)) == LOGO_EXTRACTED) needLogo = !file_there(logoFile) && !logo_failed(logoFile);
+	}
+	if (needLogo && logoFile[0]) {
+		char dir[1200];
+		snprintf(dir, sizeof(dir), "%s/logos", c->stateDir);
+		mkdirs(dir);
+		fprintf(stderr, "initializing %s: extracting its logo\n", rom);
+		logo_extract(rom, code, logoFile);
+	}
+	trace_since("game prepare: first-time work done", tPrep);
+}
+
+void ui_logo_queue(const Config* c, const char* rom, const char* code, uint32_t crc) {
+	char path[1200];
+	snprintf(path, sizeof(path), "%s/logos", c->stateDir);
+	mkdirs(path);
+	if (!extracted_path_for(c, rom, code, crc, path, sizeof(path), false)) return; /* (its checksum isn't known yet) */
+	if (!file_there(path)) logo_request(rom, code, logo_mod_crc(code, crc), path);
+}
+
+bool ui_logo_provisional(void) {
+	return scrapedProvisional;
+}
+
+/* The logo's source: the player's own file or a scraped one (path set), or
+ * the extracted one (path its file, which may not exist yet). */
+int ui_logo_source(const Config* c, const char* rom, const char* code, uint32_t crc, char* path, size_t n) {
+	if (c->customLogos != CL_OFF) {
+		/* (one that couldn't be read keeps saying so: sized_surface falls back) */
+		if (own_logo(c, code, path, n)) {
+			if (strcmp(path, logoBad)) logo_note("own %s", path);
+			return LOGO_OWN;
+		}
+		if (scraped_logo(c, rom, path, n)) {
+			if (strcmp(path, logoBad)) logo_note("scraped %s", path);
+			return LOGO_SCRAPED;
+		}
+	}
+	if (c->customLogos == CL_OFF) logo_note("the game's own (custom_logos = off)");
+	else if (c->logoFolder[0]) {
+		struct stat st;
+		const char* base = rom ? strrchr(rom, '/') : NULL;
+		if (stat(c->logoFolder, &st) != 0 || !S_ISDIR(st.st_mode))
+			logo_note("the game's own: logo_folder %s isn't a folder", c->logoFolder);
+		else
+			logo_note("the game's own: nothing in %s (%d images) named after %s, and no logos/%.4s.png", c->logoFolder,
+			          logoDir.n, base ? base + 1 : rom ? rom : "?", code);
+	} else logo_note("the game's own (no logos/%.4s.png, logo_folder not set)", code);
+	extracted_path(c, rom, code, crc, path, n);
+	return LOGO_EXTRACTED;
+}
+
+bool ui_logo_custom(const Config* c, const char* rom, const char* code) {
+	char path[1200];
+	return own_logo(c, code, path, sizeof(path)) || scraped_logo(c, rom, path, sizeof(path));
+}
+
+SDL_Surface* ui_logo_surface(const Config* c, const char* rom, const char* code, uint32_t crc, bool* pixelArt,
+                             int* sub) {
+	char path[1200];
+	int one;
+	if (!sub) sub = &one;
+	*sub = 1;
+	scrapedProvisional = false;
+	if (ui_logo_source(c, rom, code, crc, path, sizeof(path)) != LOGO_EXTRACTED) {
+		/* the player's own or a scraped logo, as tall as the extracted one (GEN-11) */
+		SDL_Surface* s = sized_surface(c, rom, path, code, crc, sub);
+		if (s) {
+			*pixelArt = *sub == 1;
+			return s;
+		}
+		extracted_path(c, rom, code, crc, path, sizeof(path));
+	}
+	*pixelArt = true;
+	SDL_Surface* s = image_load(path);
+	if (!s && logo_mod_crc(code, crc)) {
+		/* a known mod's own not made yet: the release's meanwhile (GEN-20) */
+		extracted_path(c, rom, code, 0, path, sizeof(path));
+		s = image_load(path);
+	}
+	return s;
+}
+
+bool ui_load_logo(const Config* c, const char* rom, const char* code, uint32_t crc, SDL_Texture* tex[2], int* w,
+                  int* h, bool* pixelArt) {
+	char path[1200];
+	scrapedProvisional = false;
+	snprintf(path, sizeof(path), "%s/logos", c->stateDir);
+#ifdef __3DS__
+	{
+		/* (once a run: on the 3DS each folder asked after is a wait on the SD card) */
+		static bool made;
+		if (!made) mkdirs(path);
+		made = true;
+	}
+#else
+	mkdirs(path);
+#endif
+	char ext[1200];
+	extracted_path(c, rom, code, crc, ext, sizeof(ext));
+	uint32_t mod = logo_mod_crc(code, crc);
+	if (!ext[0]) { /* (its ROM's checksum is still being worked out: asked again when it's known) */
+		*pixelArt = true;
+		return false;
+	}
+	/* the player's own logo, else a scraped one: sized from the extracted
+	 * one (made if missing) */
+	if (ui_logo_source(c, rom, code, crc, path, sizeof(path)) != LOGO_EXTRACTED) {
+		int sub = 1;
+		SDL_Surface* s = sized_surface(c, rom, path, code, crc, &sub);
+		if (s) {
+			if (scrapedProvisional && rom) logo_request(rom, code, mod, ext);
+			*pixelArt = sub == 1;
+			return textures_from(s, tex, w, h, sub > 1);
 		}
 	}
 	/* otherwise the one extracted from the game's own title screen */
-	snprintf(path, sizeof(path), "%s/logos", c->stateDir);
-	mkdirs(path);
-	const MapProfile* prof = profile_find(code);
-	if (prof && prof->logo.rev) {
-		snprintf(path, sizeof(path), "%s/logos/%.4s-r%d.png", c->stateDir, code, prof->logo.rev);
-	} else {
-		snprintf(path, sizeof(path), "%s/logos/%.4s.png", c->stateDir, code);
-	}
 	*pixelArt = true;
-	if (ui_load_image(path, tex, w, h, false)) return true;
-	if (rom) logo_request(rom, code, path);
-	return false;
+	if (ui_load_image(ext, tex, w, h, false)) return true;
+	if (rom) logo_request(rom, code, mod, ext);
+	if (!mod) return false;
+	/* a known mod's own not made yet: the release's meanwhile (GEN-20) */
+	extracted_path(c, rom, code, 0, ext, sizeof(ext));
+	return ui_load_image(ext, tex, w, h, false);
 }
 
 void ui_screenshot(const char* path) {
@@ -2198,6 +3913,10 @@ void ui_screenshot(const char* path) {
 	int w, h;
 	SDL_GetRendererOutputSize(v->ren, &w, &h);
 	SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+	if (!s) {
+		fprintf(stderr, "screenshot failed: %s\n", SDL_GetError());
+		return;
+	}
 	if (SDL_RenderReadPixels(v->ren, NULL, SDL_PIXELFORMAT_ARGB8888, s->pixels, s->pitch) == 0) {
 		SDL_SaveBMP(s, path);
 		fprintf(stderr, "screenshot %dx%d -> %s\n", w, h, path);
@@ -2225,7 +3944,7 @@ bool ui_screenshot_stacked(const char* pngPath) {
 		SDL_Rect r = screens[i].rect;
 		/* ABGR8888 is R, G, B, A in memory: what the PNG writer wants */
 		unsigned char* dst = img + (size_t) y * W * 4 + (size_t) (W - r.w) / 2 * 4;
-#ifdef __ANDROID__
+#if UI_RETAINED
 		if (views[screens[i].view].retained) {
 			/* drawn now (otherwise at ui_present), read back while it's drawn */
 			swReadDst = dst, swReadRect = r, swReadPitch = W * 4, swReadOk = false;
@@ -2249,7 +3968,7 @@ bool ui_screenshot_stacked(const char* pngPath) {
 void ui_osd(const char* fmt, ...) {
 	va_list ap;
 	va_start(ap, fmt);
-	vsnprintf(osdText, sizeof(osdText), fmt, ap);
+	vsnprintf(osdText, sizeof(osdText), tr(fmt), ap);
 	va_end(ap);
 	osdUntil = ticks + 120;
 }
@@ -2257,7 +3976,7 @@ void ui_osd(const char* fmt, ...) {
 void ui_osd_long(const char* fmt, ...) {
 	va_list ap;
 	va_start(ap, fmt);
-	vsnprintf(osdText, sizeof(osdText), fmt, ap);
+	vsnprintf(osdText, sizeof(osdText), tr(fmt), ap);
 	va_end(ap);
 	osdUntil = ticks + 300;
 }
@@ -2305,6 +4024,7 @@ static SDL_Texture* disc_texture(int view) {
 }
 
 void ui_fill_round(int screen, SDL_Rect r, SDL_Color c, int radius) {
+	if (!inKey) key_layer(screen, r, c);
 	RECORD(screen, OP_ROUND) {
 		o->r = r, o->col = c, o->a = radius;
 		return;
@@ -2329,6 +4049,235 @@ void ui_fill_round(int screen, SDL_Rect r, SDL_Color c, int radius) {
 	SDL_Rect dst[4] = { { ox, oy, radius, radius }, { ox + r.w - radius, oy, radius, radius },
 		                { ox, oy + r.h - radius, radius, radius }, { ox + r.w - radius, oy + r.h - radius, radius, radius } };
 	for (int i = 0; i < 4; ++i) SDL_RenderCopy(views[s->view].ren, t, &src[i], &dst[i]);
+}
+
+/* The top r.h rows of a rounded rectangle whose corners have the full radius
+ * even where r.h is less than twice it (ui_fill_round would shrink the radius
+ * to fit: a short strip's corners came out nearly square). The bottom is
+ * left square, for a strip that is laid over a body drawn rounded already. */
+static void fill_round_top(int screen, SDL_Rect r, SDL_Color c, int radius) {
+	RECORD(screen, OP_ROUND_TOP) {
+		o->r = r, o->col = c, o->a = radius;
+		return;
+	}
+	radius = SDL_min(radius, r.w / 2);
+	if (radius <= 0 || r.h <= 0) {
+		ui_fill(screen, r, c);
+		return;
+	}
+	int zone = SDL_min(r.h, radius); /* the rows that have a corner in them */
+	ui_fill(screen, (SDL_Rect) { r.x + radius, r.y, r.w - 2 * radius, r.h }, c);
+	if (r.h > radius) {
+		ui_fill(screen, (SDL_Rect) { r.x, r.y + radius, radius, r.h - radius }, c);
+		ui_fill(screen, (SDL_Rect) { r.x + r.w - radius, r.y + radius, radius, r.h - radius }, c);
+	}
+	Screen* s = &screens[screen];
+	SDL_Texture* t = disc_texture(s->view);
+	if (!t) return;
+	SDL_SetTextureColorMod(t, c.r, c.g, c.b);
+	SDL_SetTextureAlphaMod(t, c.a);
+	int h = DISC / 2, sh = SDL_max(1, h * zone / radius);
+	SDL_Rect src[2] = { { 0, 0, h, sh }, { h, 0, h, sh } };
+	int ox = s->rect.x + r.x, oy = s->rect.y + r.y;
+	SDL_Rect dst[2] = { { ox, oy, radius, zone }, { ox + r.w - radius, oy, radius, zone } };
+	for (int i = 0; i < 2; ++i) SDL_RenderCopy(views[s->view].ren, t, &src[i], &dst[i]);
+}
+
+
+/* ---------------------------------------------------------- keys and the theme
+ * The menus' buttons look like a GBA's: a raised key with an edge under it.
+ * Dark (the default): dark grey keys with a light rim and a heavy dark edge.
+ * Light: the web player's pale grey keys. Text on a plain key in the light
+ * theme is drawn in dark ink: ui_key notes where the keys are, and
+ * ui_font_text turns light colours inside one into ink. */
+static int themeLight;
+static int accentIdx;
+static SDL_Color accentSet[AC_COUNT];
+static bool accentValid;
+
+/* Purple is the original look; the other colours are its colours turned to
+ * another hue, then darkened where needed so white text and the highlight read
+ * on what's selected (and a little deeper still in the light theme, whose keys
+ * are pale). The highlight is a pale tint of the hue (a light purple on purple). */
+static const SDL_Color accBase[AC_COUNT] = {
+	[AC_BG] = { 14, 14, 26, 255 }, [AC_HEADER] = { 30, 26, 52, 255 }, [AC_ROW] = { 22, 22, 38, 255 },
+	[AC_BTN] = { 34, 30, 58, 240 }, [AC_BTN_SEL] = { 92, 52, 140, 250 }, [AC_EDGE] = { 150, 120, 210, 255 },
+	[AC_HI] = { 232, 200, 120, 255 }, [AC_HI_INK] = { 122, 82, 0, 255 },
+	[AC_SEL_MID] = { 102, 55, 153, 255 }, [AC_LIT_MID] = { 168, 145, 227, 255 },
+	[AC_SEL_HI] = { 118, 66, 172, 255 }, [AC_SEL_LO] = { 90, 47, 138, 255 }, [AC_SEL_EDGE] = { 44, 22, 80, 255 },
+	[AC_SEL_BORDER] = { 20, 0, 40, 255 }, [AC_SEL_RING] = { 169, 139, 224, 255 },
+	[AC_LIT_BORDER] = { 60, 40, 110, 255 }, [AC_LIT_HI] = { 188, 166, 240, 255 }, [AC_LIT_LO] = { 154, 130, 216, 255 },
+	[AC_LIT_EDGE] = { 75, 58, 130, 255 },
+};
+static const struct { const char* id; float hue; } accents[ACCENT_COUNT] = {
+	{ "purple", 268 }, { "blue", 215 }, { "teal", 175 }, { "green", 135 }, { "red", 352 }, { "orange", 24 }, { "pink", 322 },
+};
+
+static void rgb_to_hsl(SDL_Color c, float* h, float* s, float* l) {
+	float r = c.r / 255.f, g = c.g / 255.f, b = c.b / 255.f;
+	float mx = SDL_max(r, SDL_max(g, b)), mn = SDL_min(r, SDL_min(g, b)), d = mx - mn;
+	*l = (mx + mn) / 2;
+	*s = d == 0 ? 0 : d / (1 - SDL_fabsf(2 * *l - 1));
+	if (d == 0) *h = 0;
+	else if (mx == r) *h = 60 * fmodf((g - b) / d + 6, 6);
+	else if (mx == g) *h = 60 * ((b - r) / d + 2);
+	else *h = 60 * ((r - g) / d + 4);
+}
+static SDL_Color hsl_to_rgb(float h, float s, float l, int a) {
+	float c = (1 - SDL_fabsf(2 * l - 1)) * s, hp = fmodf(h + 720, 360) / 60, x = c * (1 - SDL_fabsf(fmodf(hp, 2) - 1)), r = 0, g = 0, b = 0;
+	if (hp < 1) r = c, g = x; else if (hp < 2) r = x, g = c; else if (hp < 3) g = c, b = x;
+	else if (hp < 4) g = x, b = c; else if (hp < 5) r = x, b = c; else r = c, b = x;
+	float m = l - c / 2;
+	return (SDL_Color) { (Uint8) SDL_clamp((int) ((r + m) * 255 + .5f), 0, 255), (Uint8) SDL_clamp((int) ((g + m) * 255 + .5f), 0, 255),
+	                     (Uint8) SDL_clamp((int) ((b + m) * 255 + .5f), 0, 255), (Uint8) a };
+}
+static float rel_lum(SDL_Color c) {
+	float v[3] = { c.r / 255.f, c.g / 255.f, c.b / 255.f };
+	for (int i = 0; i < 3; ++i) v[i] = v[i] <= 0.03928f ? v[i] / 12.92f : powf((v[i] + 0.055f) / 1.055f, 2.4f);
+	return 0.2126f * v[0] + 0.7152f * v[1] + 0.0722f * v[2];
+}
+static float contrast(SDL_Color a, SDL_Color b) {
+	float la = rel_lum(a), lb = rel_lum(b);
+	return (SDL_max(la, lb) + 0.05f) / (SDL_min(la, lb) + 0.05f);
+}
+/* a colour turned to a hue (shift degrees) with its lightness scaled */
+static SDL_Color accent_turn(SDL_Color c, float shift, float lScale) {
+	float h, s, l;
+	rgb_to_hsl(c, &h, &s, &l);
+	return hsl_to_rgb(h + shift, s, SDL_min(1.f, l * lScale), c.a);
+}
+
+static void accent_build(void) {
+	float shift = accents[accentIdx].hue - accents[0].hue;
+	/* the selected key's family: a lightness scale small enough for white text and the highlight to read on its body */
+	float f = themeLight ? 0.92f : 1.f;
+	SDL_Color hi, hiInk;
+	hi = hsl_to_rgb(accents[accentIdx].hue, 0.85f, 0.80f, 255);
+	hiInk = hsl_to_rgb(accents[accentIdx].hue, 0.80f, 0.24f, 255);
+	SDL_Color white = { 255, 255, 255, 255 };
+	for (;;) {
+		SDL_Color body = accent_turn(accBase[AC_SEL_LO], shift, f);
+		if ((contrast(white, body) >= 6.f && contrast(hi, body) >= 4.8f) || f < 0.4f) break;
+		f *= 0.96f;
+	}
+	for (int i = 0; i < AC_COUNT; ++i) {
+		bool sel = i == AC_BTN_SEL || i == AC_SEL_MID || i == AC_SEL_HI || i == AC_SEL_LO || i == AC_SEL_EDGE || i == AC_SEL_BORDER || i == AC_SEL_RING;
+		accentSet[i] = !accentIdx && !themeLight ? accBase[i] : accent_turn(accBase[i], shift, sel ? f : 1.f);
+	}
+	accentSet[AC_HI] = hi;
+	accentSet[AC_HI_INK] = hiInk;
+	accentValid = true;
+}
+void ui_accent(const char* id) {
+	int n = 0;
+	for (int i = 0; id && i < ACCENT_COUNT; ++i) if (!strcmp(id, accents[i].id)) n = i;
+	accentIdx = n;
+	accentValid = false;
+}
+SDL_Color ui_accent_color(int role) {
+	if (!accentValid) accent_build();
+	return accentSet[SDL_clamp(role, 0, AC_COUNT - 1)];
+}
+void ui_theme(int light) {
+	themeLight = light != 0;
+	accentValid = false;
+}
+bool ui_theme_light(void) {
+	return themeLight;
+}
+SDL_Color ui_key_ink(void) {
+	return themeLight ? (SDL_Color) { 69, 71, 90, 255 } : (SDL_Color) { 238, 240, 255, 255 };
+}
+SDL_Color ui_key_mid(int state) {
+	if (state == KEY_SEL) return ui_accent_color(AC_SEL_MID);
+	if (state == KEY_LIT) return ui_accent_color(AC_LIT_MID);
+	return themeLight ? (SDL_Color) { 205, 206, 212, 255 } : (SDL_Color) { 53, 54, 62, 255 };
+}
+
+/* What was drawn this frame that decides how text on it is coloured, in drawing
+ * order: plain keys (ink on them in the light theme) and anything else big
+ * enough to be what the text is on (a panel, a selected key): the last one under
+ * the text wins, so a panel over the game list isn't "a key" for its text. */
+#define KEYS_MAX 240
+typedef struct { SDL_Rect r; bool plain; } KeyLayer;
+static KeyLayer keyRects[2][KEYS_MAX];
+
+static void key_add(int screen, SDL_Rect r, bool plain) {
+	if (!themeLight || screen < 0 || screen > 1) return;
+	if (keyCount[screen] >= KEYS_MAX) return;
+	keyRects[screen][keyCount[screen]++] = (KeyLayer) { r, plain };
+}
+/* a big opaque fill that isn't a key: a panel, the dimming */
+static void key_layer(int screen, SDL_Rect r, SDL_Color c) {
+	if (c.a >= 190 && r.w * r.h > 90000) key_add(screen, r, false);
+}
+
+static SDL_Color key_text_color(int screen, int x, int y, SDL_Color c) {
+	if (!themeLight || screen < 0 || screen > 1) return c;
+	bool in = false;
+	for (int i = keyCount[screen] - 1; i >= 0; --i) {
+		SDL_Rect r = keyRects[screen][i].r;
+		if (x >= r.x - 2 && x <= r.x + r.w + 2 && y >= r.y && y <= r.y + r.h) {
+			in = keyRects[screen][i].plain;
+			break;
+		}
+	}
+	if (!in) return c;
+	int lum = (c.r + c.g + c.b) / 3;
+	SDL_Color hiC = ui_accent_color(AC_HI);
+	if (c.r == hiC.r && c.g == hiC.g && c.b == hiC.b) return (SDL_Color) { ui_accent_color(AC_HI_INK).r, ui_accent_color(AC_HI_INK).g, ui_accent_color(AC_HI_INK).b, c.a }; /* the highlight */
+	if (c.r > 190 && c.g > 140 && c.b < 150 && c.r - c.b > 70) return (SDL_Color) { 122, 82, 0, c.a }; /* gold */
+	if (lum >= 170) return (SDL_Color) { 69, 71, 90, c.a };
+	if (lum >= 90) return (SDL_Color) { 108, 110, 128, c.a }; /* (the ink itself, at 77, stays) */
+	return c;
+}
+
+/* A key's colours: its border, the rim inside it, the top and bottom of the
+ * body, the edge under it and (selected keys) the ring round it. */
+void ui_key_palette(int state, SDL_Color* border, SDL_Color* rim, SDL_Color* hi, SDL_Color* lo, SDL_Color* edge, SDL_Color* ring) {
+	*ring = ui_accent_color(AC_SEL_RING);
+	if (state == KEY_SEL) {
+		*border = *rim = ui_accent_color(AC_SEL_BORDER);
+		*hi = ui_accent_color(AC_SEL_HI), *lo = ui_accent_color(AC_SEL_LO), *edge = ui_accent_color(AC_SEL_EDGE);
+	} else if (state == KEY_LIT) {
+		*border = *rim = ui_accent_color(AC_LIT_BORDER);
+		*hi = ui_accent_color(AC_LIT_HI), *lo = ui_accent_color(AC_LIT_LO), *edge = ui_accent_color(AC_LIT_EDGE);
+	} else if (themeLight) {
+		*border = (SDL_Color) { 171, 173, 181, 255 }, *rim = *border;
+		*hi = (SDL_Color) { 222, 223, 228, 255 }, *lo = (SDL_Color) { 190, 192, 199, 255 }, *edge = (SDL_Color) { 141, 143, 152, 255 };
+	} else {
+		*border = (SDL_Color) { 12, 12, 16, 255 }, *rim = (SDL_Color) { 94, 95, 107, 255 };
+		*hi = (SDL_Color) { 66, 67, 76, 255 }, *lo = (SDL_Color) { 44, 45, 52, 255 }, *edge = (SDL_Color) { 5, 5, 8, 255 };
+	}
+}
+
+void ui_key(int screen, SDL_Rect r, int radius, int state) {
+	inKey = true;
+	int lift = SDL_max(2, SDL_min(r.h / 14, 5));
+	SDL_Color border, rim, hi, lo, edge, ring;
+	ui_key_palette(state, &border, &rim, &hi, &lo, &edge, &ring);
+	if (state == KEY_SEL) {
+		int e = SDL_max(2, lift);
+		ui_fill_round(screen, (SDL_Rect) { r.x - e, r.y - e, r.w + e * 2, r.h + e * 2 + lift }, ring, radius + e);
+	}
+	/* the edge under the key, then the key: border, rim, the body in two tones, a highlight along the top */
+	ui_fill_round(screen, (SDL_Rect) { r.x, r.y + lift, r.w, r.h }, edge, radius);
+	ui_fill_round(screen, r, border, radius);
+	ui_fill_round(screen, (SDL_Rect) { r.x + 1, r.y + 1, r.w - 2, r.h - 2 }, rim, SDL_max(1, radius - 1));
+	int in = state == KEY_PLAIN && !themeLight ? 2 : 1;
+	ui_fill_round(screen, (SDL_Rect) { r.x + in + 1, r.y + in + 1, r.w - (in + 1) * 2, r.h - (in + 1) * 2 }, lo, SDL_max(1, radius - in - 1));
+	/* (a flat face: only 30% of the way from lo to hi at the top) */
+	hi = (SDL_Color) { lo.r + (hi.r - lo.r) * 3 / 10, lo.g + (hi.g - lo.g) * 3 / 10, lo.b + (hi.b - lo.b) * 3 / 10, 255 };
+	/* the body's gradient from the top: lo, then bands of colour closer to hi, shorter each time */
+	int bh = r.h - (in + 1) * 2, bx = r.x + in + 1, by = r.y + in + 1, bw = r.w - (in + 1) * 2;
+	for (int i = 1; i <= 6; ++i) {
+		SDL_Color m = { (lo.r * (6 - i) + hi.r * i) / 6, (lo.g * (6 - i) + hi.g * i) / 6, (lo.b * (6 - i) + hi.b * i) / 6, 255 };
+		SDL_Rect band = { bx, by, bw, bh * (7 - i) * 11 / 100 + 1 };
+		/* (a short band keeps the body's corner radius: ui_fill_round would shrink it to fit the band's height, and its corners came out nearly square over the rounded body, plain on a lit key) */
+		fill_round_top(screen, band, m, SDL_max(1, radius - in - 1));
+	}
+	inKey = false;
+	key_add(screen, r, state == KEY_PLAIN);
 }
 
 /* ---------------------------------------------------------- text in Jost
@@ -2419,11 +4368,14 @@ static int text_width(int font, int capPx, const char* text) {
 }
 
 int ui_font_width(int font, int capPx, const char* text) {
-	return text_width(font, capPx, text);
+	return text_width(font, capPx, tr(text));
 }
 
-void ui_font_text(int screen, int font, int x, int cy, int capPx, const char* text, SDL_Color c, int align) {
+/* Text as it is: ui_font_text (what the interface says: translated) and
+ * ui_title_block (a game's title: the player's own) both end here. */
+static void font_text_raw(int screen, int font, int x, int cy, int capPx, const char* text, SDL_Color c, int align) {
 	if (!text || !text[0] || capPx <= 0) return;
+	c = key_text_color(screen, x, cy, c);
 	RECORD(screen, OP_LABEL) {
 		o->a = x, o->b = cy, o->c = capPx, o->d = font | ((align + 1) << 4), o->col = c;
 		snprintf(o->text, sizeof(o->text), "%s", text);
@@ -2441,6 +4393,29 @@ void ui_font_text(int screen, int font, int x, int cy, int capPx, const char* te
 	SDL_RenderCopy(views[s->view].ren, e->tex, NULL, &dst);
 }
 
+void ui_font_text(int screen, int font, int x, int cy, int capPx, const char* text, SDL_Color c, int align) {
+	font_text_raw(screen, font, x, cy, capPx, tr(text), c, align);
+}
+
+/* the same for text not to be translated (a language's own name, a line kept in English) */
+void ui_font_text_as_is(int screen, int font, int x, int cy, int capPx, const char* text, SDL_Color c, int align) {
+	font_text_raw(screen, font, x, cy, capPx, text, c, align);
+}
+int ui_font_width_as_is(int font, int capPx, const char* text) {
+	return text_width(font, capPx, text);
+}
+
+/* The language changed (i18n_set): the pictures and widths of the old text are
+ * dropped, and the fonts the new language's script needs are the fallbacks. */
+void ui_language_changed(void) {
+	text_cache_drop();
+	for (int i = 0; i < WIDTH_CACHE; ++i) {
+		free(widthCache[i].text);
+		memset(&widthCache[i], 0, sizeof(widthCache[i]));
+	}
+	tf_fallback_for_script(i18n_script());
+}
+
 void ui_title_block(int screen, SDL_Rect area, const char* text, int capMax, SDL_Color c) {
 	if (!text || !text[0] || area.w <= 0 || area.h <= 0) return;
 	/* one line if it fits at a good size, else the break that leaves the
@@ -2451,7 +4426,7 @@ void ui_title_block(int screen, SDL_Rect area, const char* text, int capMax, SDL
 	for (int i = 1; one[i]; ++i) {
 		if (one[i] != ' ') continue;
 		snprintf(two[0], sizeof(two[0]), "%.*s", i, one);
-		int w = SDL_max(ui_font_width(TF_BOLD, 100, two[0]), ui_font_width(TF_BOLD, 100, one + i + 1));
+		int w = SDL_max(text_width(TF_BOLD, 100, two[0]), text_width(TF_BOLD, 100, one + i + 1));
 		if (best < 0 || w < bestW) best = i, bestW = w;
 	}
 	/* a subtitle after a colon goes on its own line */
@@ -2459,28 +4434,28 @@ void ui_title_block(int screen, SDL_Rect area, const char* text, int capMax, SDL
 	if (colon) {
 		best = (int) (colon - one) + 1;
 		snprintf(two[0], sizeof(two[0]), "%.*s", best, one);
-		bestW = SDL_max(ui_font_width(TF_BOLD, 100, two[0]), ui_font_width(TF_BOLD, 100, one + best + 1));
+		bestW = SDL_max(text_width(TF_BOLD, 100, two[0]), text_width(TF_BOLD, 100, one + best + 1));
 	}
-	int oneW = ui_font_width(TF_BOLD, 100, one);
+	int oneW = text_width(TF_BOLD, 100, one);
 	/* capitals at most capMax, a line's width at most the area's; two lines
 	 * need 3.2 capitals of height */
 	int capOne = SDL_min(capMax, SDL_min(area.w * 100 / SDL_max(1, oneW), area.h * 10 / 18));
 	int capTwo = best < 0 ? 0 : SDL_min(capMax, SDL_min(area.w * 100 / SDL_max(1, bestW), area.h * 10 / 32));
 	int cx = area.x + area.w / 2, cy = area.y + area.h / 2;
 	if (capOne >= capTwo * 9 / 10 || best < 0) {
-		ui_font_text(screen, TF_BOLD, cx, cy, capOne, one, c, 0);
+		font_text_raw(screen, TF_BOLD, cx, cy, capOne, one, c, 0);
 		return;
 	}
 	snprintf(two[0], sizeof(two[0]), "%.*s", best, one);
 	snprintf(two[1], sizeof(two[1]), "%s", one + best + 1);
 	int gap = capTwo * 8 / 10;
-	ui_font_text(screen, TF_BOLD, cx, cy - (capTwo + gap) / 2, capTwo, two[0], c, 0);
-	ui_font_text(screen, TF_BOLD, cx, cy + (capTwo + gap) / 2, capTwo, two[1], c, 0);
+	font_text_raw(screen, TF_BOLD, cx, cy - (capTwo + gap) / 2, capTwo, two[0], c, 0);
+	font_text_raw(screen, TF_BOLD, cx, cy + (capTwo + gap) / 2, capTwo, two[1], c, 0);
 }
 
 int ui_label_width(int screen, int capPx, const char* text) {
 	(void) screen;
-	return text_width(TF_BOLD, capPx, text);
+	return text_width(TF_BOLD, capPx, tr(text));
 }
 
 void ui_label(int screen, int cx, int cy, int capPx, const char* text, SDL_Color c) {
@@ -2488,15 +4463,70 @@ void ui_label(int screen, int cx, int cy, int capPx, const char* text, SDL_Color
 }
 
 int ui_font_wrap(int screen, int font, int x, int y, int width, int capPx, const char* text, SDL_Color c) {
-	int lineH = capPx * 2;
+	return ui_font_wrap_around(screen, font, x, y, width, capPx, text, c, INT_MAX, width);
+}
+
+/* Line breaking: a Latin word is one piece, a Chinese character (with the closing punctuation that
+ * may not start a line after it, and an opening mark with the character it opens) is one piece. */
+static int utf8_cp(const char* p, int* len) {
+	unsigned char c = (unsigned char) p[0];
+	int n = c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4, cp = n == 1 ? c : c & (0xFF >> (n + 1));
+	for (int i = 1; i < n; ++i) {
+		if (!p[i]) { n = i; break; }
+		cp = cp << 6 | (p[i] & 0x3F);
+	}
+	*len = n;
+	return cp;
+}
+static bool cp_cjk(int cp) { return (cp >= 0x2E80 && cp <= 0xA4CF) || (cp >= 0xF900 && cp <= 0xFAFF) || (cp >= 0xFE30 && cp <= 0xFE4F) || (cp >= 0xFF00 && cp <= 0xFFEF); }
+static bool cp_no_start(int cp) { /* closing and sentence punctuation, which stays with the character before */
+	switch (cp) {
+		case 0x3001: case 0x3002: case 0xFF0C: case 0xFF0E: case 0xFF1A: case 0xFF1B: case 0xFF1F: case 0xFF01: case 0xFF09:
+		case 0x3009: case 0x300B: case 0x300D: case 0x300F: case 0x3011: case 0x2026: case 0x2014: case 0xFF05: case 0x30FC:
+		case 0x201D: case 0x2019: case 0x00B7: case 0x203A:
+		/* Japanese: the long-vowel mark, the middle dot and the small kana stay with the kana before them */
+		case 0x30FB: case 0x3041: case 0x3043: case 0x3045: case 0x3047: case 0x3049: case 0x3063: case 0x3083: case 0x3085:
+		case 0x3087: case 0x308E: case 0x30A1: case 0x30A3: case 0x30A5: case 0x30A7: case 0x30A9: case 0x30C3: case 0x30E3:
+		case 0x30E5: case 0x30E7: case 0x30EE: case 0x301C:
+			return true;
+	}
+	return false;
+}
+static bool cp_no_end(int cp) { /* opening marks, which stay with the character after */
+	return cp == 0xFF08 || cp == 0x3008 || cp == 0x300A || cp == 0x300C || cp == 0x300E || cp == 0x3010 || cp == 0x201C || cp == 0x2018;
+}
+static int piece_end(const char* p, int n) {
+	int len, cp = utf8_cp(p + n, &len);
+	int e = n;
+	if (cp_cjk(cp) || cp_no_end(cp)) {
+		e = n + len;
+		while (p[e]) { /* closing marks join; an opening mark needs the next character too */
+			int l2, c2 = utf8_cp(p + e, &l2);
+			if (cp_no_start(c2)) e += l2;
+			else if (cp_no_end(cp) && cp_cjk(c2) && e == n + len) { e += l2; cp = 0; }
+			else break;
+		}
+		return e;
+	}
+	while (p[e] && p[e] != ' ') {
+		int l2, c2 = utf8_cp(p + e, &l2);
+		if (e > n && cp_cjk(c2) && !cp_no_start(c2)) break; /* a Latin word ends where Chinese starts */
+		e += l2;
+	}
+	return e;
+}
+
+static int wrap_impl(int screen, int font, int x, int y, int width, int capPx, const char* text, SDL_Color c, int narrowY, int narrowW, bool draw) {
+	int lineH = capPx * 2, fullW = width;
 	char line[512];
-	const char* p = text;
+	const char* p = tr(text); /* (the lines below are drawn as they are) */
 	while (*p) {
+		/* a line whose box reaches the one on the right is narrower */
+		width = y + lineH > narrowY ? narrowW : fullW;
 		/* as many words as fit */
 		int n = 0, fit = 0;
 		while (p[n]) {
-			int e = n;
-			while (p[e] && p[e] != ' ') ++e;
+			int e = piece_end(p, n);
 			if (e >= (int) sizeof(line)) break;
 			memcpy(line, p, e);
 			line[e] = 0;
@@ -2507,10 +4537,16 @@ int ui_font_wrap(int screen, int font, int x, int y, int width, int capPx, const
 		}
 		if (!fit) fit = n ? n : (int) strlen(p);
 		snprintf(line, sizeof(line), "%.*s", fit, p);
-		ui_font_text(screen, font, x, y + capPx / 2, capPx, line, c, -1);
+		if (draw) font_text_raw(screen, font, x, y + capPx / 2, capPx, line, c, -1);
 		y += lineH;
 		p += fit;
 		while (*p == ' ') ++p;
 	}
 	return y;
+}
+int ui_font_wrap_around(int screen, int font, int x, int y, int width, int capPx, const char* text, SDL_Color c, int narrowY, int narrowW) {
+	return wrap_impl(screen, font, x, y, width, capPx, text, c, narrowY, narrowW, true);
+}
+int ui_font_wrap_height(int font, int width, int capPx, const char* text) {
+	return wrap_impl(0, font, 0, 0, width, capPx, text, (SDL_Color) { 0, 0, 0, 0 }, 0, width, false);
 }

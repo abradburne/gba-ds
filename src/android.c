@@ -6,6 +6,9 @@
 #endif
 
 #include "android.h"
+#include "i18n.h"
+#include "clocks.h"
+#include "trace.h"
 #include "emu.h"
 #include "paths.h"
 #include "profiles.h"
@@ -15,6 +18,7 @@
 #include <dlfcn.h>
 #include <errno.h>
 #include <sys/resource.h>
+#include <sys/system_properties.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
@@ -33,8 +37,9 @@
 static FILE* logFile;
 
 static void* log_thread(void* arg) {
+	trace_thread("gbads-log");
 	FILE* in = fdopen((int) (intptr_t) arg, "r");
-	char line[1024];
+	char line[4096]; /* (the trace's lines are long) */
 	while (in && fgets(line, sizeof(line), in)) {
 		size_t n = strlen(line);
 		if (logFile) {
@@ -137,6 +142,8 @@ void android_config_defaults(Config* c) {
 			              "A screen with no file of its own gets GBA DS's generated bezel in its default colors.\n\n"
 			              "Names for one scaling or screen shape, and more, in the wiki:\n"
 			              "https://github.com/kyannon/gba-ds/wiki/Overlays\n" },
+			{ "bios", "Optional: your own GBA BIOS, as gba_bios.bin (16 KB), for save states made with one.\n"
+			          "Switch it on in Settings > System > GBA BIOS. Off, games run with GBA DS's built-in BIOS.\n" },
 			{ "logos", "Optional: your own logo images (<CODE>.png or .bmp) override the ones extracted from the games.\n" },
 			{ "screenshots", NULL },
 		};
@@ -176,6 +183,9 @@ typedef struct APerformanceHintManager APerformanceHintManager;
 typedef struct APerformanceHintSession APerformanceHintSession;
 static APerformanceHintSession* hintSession;
 static int (*hintReport)(APerformanceHintSession*, int64_t);
+static int (*hintUpdate)(APerformanceHintSession*, int64_t);
+static int64_t hintBaseNs;   /* the usual target (android_perf_init's) */
+static bool perfMax;         /* Settings > Speed and sound > Performance: Set to Max */
 
 /* as high as the system lets an app go, short of audio's: other threads of
  * ours and ordinary system work wait for the game */
@@ -196,6 +206,8 @@ void android_perf_init(int64_t targetNs) {
 	APerformanceHintSession* (*create)(APerformanceHintManager*, const int32_t*, size_t, int64_t) =
 		lib ? dlsym(lib, "APerformanceHint_createSession") : NULL;
 	hintReport = lib ? dlsym(lib, "APerformanceHint_reportActualWorkDuration") : NULL;
+	hintUpdate = lib ? dlsym(lib, "APerformanceHint_updateTargetWorkDuration") : NULL;
+	hintBaseNs = targetNs;
 	if (!getManager || !create || !hintReport) {
 		fprintf(stderr, "performance hint: not available on this Android version\n");
 		return;
@@ -207,8 +219,31 @@ void android_perf_init(int64_t targetNs) {
 	if (got) fprintf(stderr, "game thread priority raised (nice %d)\n", got);
 	else fprintf(stderr, "game thread priority: %s\n", strerror(errno));
 	APerformanceHintManager* m = getManager();
-	hintSession = m ? create(m, &tid, 1, targetNs) : NULL;
+	hintSession = m ? create(m, &tid, 1, perfMax ? targetNs * 3 / 10 : targetNs) : NULL;
 	fprintf(stderr, "performance hint: %s\n", hintSession ? "on (game thread)" : "refused by the system");
+	if (hintSession && perfMax) fprintf(stderr, "performance: set to max (the hint's target is %lld us)\n", (long long) (targetNs * 3 / 10 / 1000));
+}
+
+/* Settings > Speed and sound > Performance (the same setting as on Linux,
+ * where it holds the clock governors; clocks.h). An app can't set Android's
+ * clocks, only ask: Max gives the hint session a target about a third of
+ * the usual one, so the system, which clocks the CPU so a frame's work
+ * takes about the target (docs/ANDROID.md), keeps it near full speed. */
+bool clocks_available(void) {
+	return true;
+}
+
+void clocks_set(bool max) {
+	if (max == perfMax) return;
+	perfMax = max;
+	if (!hintSession || !hintUpdate || hintBaseNs <= 0) {
+		fprintf(stderr, "performance: %s (applies when the hint session starts%s)\n", max ? "set to max" : "left to the system",
+		        hintSession ? "; this Android can't change its target" : "");
+		return;
+	}
+	int64_t t = max ? hintBaseNs * 3 / 10 : hintBaseNs;
+	hintUpdate(hintSession, t);
+	fprintf(stderr, "performance: %s (the hint's target is %lld us)\n", max ? "set to max" : "left to the system", (long long) (t / 1000));
 }
 
 /* ------------------------------------------------------------- cores */
@@ -290,6 +325,54 @@ void android_pin_worker_thread(const char* what) {
 
 void android_perf_report(int64_t workNs) {
 	if (hintSession && workNs > 0) hintReport(hintSession, workNs);
+}
+
+/* Menus and the game list (issue #36): little work a frame, so the system lets
+ * the clocks fall (GammaOS: to 408 MHz), and the first redraw after a press took
+ * 10-60 ms. A press or touch there reports frames of twice the target for about
+ * half a second, so the clocks are up while the screen answers it. */
+static bool perfUi;          /* a menu or the game list is up */
+static int boostLeft;        /* reads still boosted */
+void android_perf_ui(bool on) {
+	if (on && !hintSession) android_perf_init(PERF_UI_TARGET_NS); /* (the game list comes first: the session starts there) */
+	perfUi = on;
+}
+void android_perf_input(void) {
+	if (perfUi) boostLeft = 30;
+}
+void android_perf_tick(void) {
+	if (!perfUi || boostLeft <= 0) return;
+	--boostLeft;
+	if (hintSession && hintBaseNs > 0) hintReport(hintSession, hintBaseNs * 2);
+}
+
+/* ------------------------------------------------------------- GammaOS's Dual-Stack Display
+ * GammaOS (RG DS, RG DS Plus) gives an app both panels only when Dual-Stack
+ * Display is on for it, kept as the system property persist.gammaos.dualstack.pkgs
+ * (a comma-separated list of packages; DraStic is on it by default). An app can't
+ * set a persist. property, so GBA DS says so (library.c gammaos_note). */
+#define GBADS_PACKAGE "io.github.kyannon.gbads"
+static char dsPkgs[1024];
+static void ds_read(void* cookie, const char* name, const char* value, uint32_t serial) {
+	(void) cookie, (void) name, (void) serial;
+	snprintf(dsPkgs, sizeof(dsPkgs), "%s", value);
+}
+int android_gammaos_dualstack(void) { /* HW-5 */
+	char model[PROP_VALUE_MAX] = "";
+	__system_property_get("ro.product.model", model);
+	const prop_info* pi = __system_property_find("persist.gammaos.dualstack.pkgs");
+	dsPkgs[0] = 0;
+	if (pi) __system_property_read_callback(pi, ds_read, NULL);
+	bool gamma = pi || strstr(model, "GammaOS");
+	if (!gamma) return -1;
+	bool on = false;
+	for (const char* p = dsPkgs; *p;) {
+		size_t n = strcspn(p, ",");
+		if (n == strlen(GBADS_PACKAGE) && !strncmp(p, GBADS_PACKAGE, n)) on = true;
+		p += n + (p[n] == ',');
+	}
+	fprintf(stderr, "GammaOS: Dual-Stack Display %s for GBA DS (persist.gammaos.dualstack.pkgs = %s)\n", on ? "on" : "off", dsPkgs[0] ? dsPkgs : "(not set)");
+	return on ? 1 : 0;
 }
 
 /* ------------------------------------------------------------- HTTP (RetroAchievements, updates) */
@@ -402,7 +485,7 @@ bool android_install_apk(const char* path, char* err, size_t errSize) {
 	if ((*env)->ExceptionCheck(env)) {
 		(*env)->ExceptionClear(env);
 		ok = false;
-		if (err) snprintf(err, errSize, "Android's installer couldn't be reached");
+		if (err) snprintf(err, errSize, tr("Android's installer couldn't be reached"));
 	}
 	(*env)->DeleteLocalRef(env, cls);
 	(*env)->DeleteLocalRef(env, activity);
@@ -455,6 +538,65 @@ static bool call_activity(const char* name, const char* arg) {
 	(*env)->DeleteLocalRef(env, cls);
 	(*env)->DeleteLocalRef(env, activity);
 	return ok;
+}
+
+/* ---- Settings > Rotation (issue #60): rotation.cfg in the app's own
+ * storage, "auto" | "portrait" | "landscape" on one line; GbaDsActivity
+ * reads it before the window exists and applyRotation changes it live. */
+static bool rotation_file(char* out, size_t size) {
+	const char* files = getenv("GBADS_APP_FILES");
+	if (!files || !*files) return false;
+	snprintf(out, size, "%s/rotation.cfg", files);
+	return true;
+}
+
+bool android_one_display(void) {
+	int w, h;
+	return !android_second_size(&w, &h);
+}
+
+/* GbaDsActivity.isPackageInstalled(String) -> boolean (the package must be in the manifest's <queries>) */
+bool android_package_installed(const char* package) {
+	JNIEnv* env = (JNIEnv*) SDL_AndroidGetJNIEnv();
+	jobject activity = (jobject) SDL_AndroidGetActivity();
+	if (!env || !activity) return false;
+	jclass cls = (*env)->GetObjectClass(env, activity);
+	jmethodID m = (*env)->GetMethodID(env, cls, "isPackageInstalled", "(Ljava/lang/String;)Z");
+	bool yes = false;
+	if (m) {
+		jstring s = (*env)->NewStringUTF(env, package ? package : "");
+		yes = (*env)->CallBooleanMethod(env, activity, m, s);
+		(*env)->DeleteLocalRef(env, s);
+	}
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionClear(env);
+		yes = false;
+	}
+	(*env)->DeleteLocalRef(env, cls);
+	(*env)->DeleteLocalRef(env, activity);
+	return yes;
+}
+
+int android_rotation_get(void) {
+	char path[1100], line[32] = "";
+	if (!rotation_file(path, sizeof(path))) return 0;
+	FILE* f = fopen(path, "r");
+	if (!f) return 0;
+	if (!fgets(line, sizeof(line), f)) line[0] = 0;
+	fclose(f);
+	return !strncmp(line, "portrait", 8) ? 1 : !strncmp(line, "landscape", 9) ? 2 : 0;
+}
+
+void android_rotation_set(int mode) {
+	static const char* const names[] = { "auto", "portrait", "landscape" };
+	char path[1100];
+	if (mode < 0 || mode > 2 || !rotation_file(path, sizeof(path))) return;
+	FILE* f = fopen(path, "w");
+	if (f) {
+		fprintf(f, "%s\n", names[mode]);
+		fclose(f);
+	}
+	call_activity("applyRotation", names[mode]);
 }
 
 bool android_ra_dialog(const char* user) {
@@ -562,6 +704,19 @@ static pthread_cond_t bufCond = PTHREAD_COND_INITIALIZER;
 static uint8_t *back, *front;
 static int bufW, bufH;
 static bool fresh;
+
+/* Surface Duo spanned over both screens is one display with the hinge's
+ * pixels in the middle of its long side (Microsoft's figures: 2784 = 1350 +
+ * 84 + 1350 on the first Duo, 2754 = 1344 + 66 + 1344 on the Duo 2). Only
+ * when the window is exactly that long, i.e. spanned (issue #48). */
+int android_hinge_gap(int w, int h) {
+	static char model[PROP_VALUE_MAX];
+	if (!model[0] && __system_property_get("ro.product.model", model) <= 0) strcpy(model, "?");
+	int l = w > h ? w : h;
+	if (!strncmp(model, "Surface Duo 2", 13)) return l == 2754 ? 66 : 0;
+	if (!strncmp(model, "Surface Duo", 11)) return l == 2784 ? 84 : 0;
+	return 0;
+}
 
 bool android_second_size(int* w, int* h) {
 	pthread_mutex_lock(&winLock);
@@ -774,6 +929,36 @@ JNIEXPORT void JNICALL Java_io_github_kyannon_gbads_SecondScreen_nativeSetPpi(JN
 
 float android_display_ppi(int view) {
 	return view == 0 || view == 1 ? displayPpi[view] : 0;
+}
+
+/* ---- A display came or went while a game runs (issue #90): the activity
+ * restarts the game with the new layout. Whatever the player's Save on quit
+ * and Auto-load say, that restart keeps their place: nativeRelayout() (called
+ * just before the quit) makes the quit save, and relayout.flag in the app's
+ * own storage (written before the quit, read and removed once at the next
+ * start) makes that start load. */
+static volatile bool relayoutQuit;
+
+JNIEXPORT void JNICALL Java_io_github_kyannon_gbads_GbaDsActivity_nativeRelayout(JNIEnv* env, jclass cls) {
+	relayoutQuit = true;
+}
+
+bool android_relayout_save(void) {
+	return relayoutQuit;
+}
+
+bool android_relayout_resume(void) {
+	static int known = -1;
+	if (known < 0) {
+		const char* files = getenv("GBADS_APP_FILES");
+		char path[1100];
+		known = 0;
+		if (files && *files) {
+			snprintf(path, sizeof(path), "%s/relayout.flag", files);
+			if (access(path, F_OK) == 0) known = 1, remove(path);
+		}
+	}
+	return known == 1;
 }
 
 /* Called on the UI thread; holding the lock means the native side is done

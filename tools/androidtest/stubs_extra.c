@@ -11,6 +11,7 @@ int android_raise_thread(void) { return 0; }
  * else none; the move itself isn't run here (android.c's android_data_setup) */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 bool android_data_record(char* out, size_t size) {
 	const char* files = getenv("GBADS_APP_FILES");
 	if (!files || !*files) return false;
@@ -18,3 +19,29 @@ bool android_data_record(char* out, size_t size) {
 	return true;
 }
 void android_data_setup(void) {}
+/* a hinge across one display (issue #48): STUB_HINGE=PIXELS when the
+ * window's long side is STUB_HINGE_LONG (a Surface Duo spanned: 84, 2784) */
+int android_hinge_gap(int w, int h) {
+	const char* g = getenv("STUB_HINGE");
+	const char* l = getenv("STUB_HINGE_LONG");
+	int lw = w > h ? w : h;
+	return g && (!l || atoi(l) == lw) ? atoi(g) : 0;
+}
+
+/* Settings > Rotation (issue #60): STUB_SECOND=none is one display; the mode is kept in memory */
+static int stubRotation;
+bool android_one_display(void) {
+	const char* v = getenv("STUB_SECOND");
+	return v && !strcmp(v, "none");
+}
+int android_rotation_get(void) { return stubRotation; }
+/* installed apps (PR #115): STUB_PACKAGES="com.raofflineproxy ..." */
+bool android_package_installed(const char* package) {
+	const char* v = getenv("STUB_PACKAGES");
+	return v && package && *package && strstr(v, package);
+}
+void android_rotation_set(int mode) { stubRotation = mode; }
+
+/* the relayout after a display change (no displays come and go here) */
+bool android_relayout_save(void) { return false; }
+bool android_relayout_resume(void) { return false; }

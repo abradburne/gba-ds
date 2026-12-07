@@ -295,7 +295,7 @@
     ],
     [
      110,
-     "TAP:0.627,0.836"
+     "TAP:0.676,0.773"
     ]
    ],
    "shots": {
@@ -312,18 +312,18 @@
       "shot": "before",
       "rect": [
        602,
-       476,
+       444,
        682,
-       556
+       524
       ]
      },
      "b": {
       "shot": "after",
       "rect": [
        602,
-       476,
+       444,
        682,
-       556
+       524
       ]
      },
      "frac": 0.2
@@ -488,6 +488,127 @@
      "what": "the patch applied and known, tested",
      "type": "log",
      "match": "a mod GBA DS is tested on \\(Voice\\ removal\\ v1\\.0\\); patched as it started with smwgba_voices_removed\\(E\\)1\\.0\\.ips"
+    }
+   ]
+  },
+  {
+   "id": "sma-us-snes-over-buttons",
+   "rom": "AA2E",
+   "state": "super-mario-advance-2/us-level.ss",
+   "desc": "Pause menu > Controls: A (right) set to Nothing for this game, then SNES picked under Controls in the quick bar: in a level the SNES layout decides, so A (right) gives GBA R",
+   "rules": [
+    "GEN-10",
+    "SMA-5"
+   ],
+   "input": [
+    [
+     90,
+     "TAP:0.5,0.75"
+    ],
+    [
+     100,
+     "R"
+    ],
+    [
+     104,
+     "-"
+    ],
+    [
+     110,
+     "R"
+    ],
+    [
+     114,
+     "-"
+    ],
+    [
+     120,
+     "R"
+    ],
+    [
+     124,
+     "-"
+    ],
+    [
+     140,
+     "DOWN"
+    ],
+    [
+     144,
+     "-"
+    ],
+    [
+     150,
+     "DOWN"
+    ],
+    [
+     154,
+     "-"
+    ],
+    [
+     160,
+     "LEFT"
+    ],
+    [
+     164,
+     "-"
+    ],
+    [
+     170,
+     "START"
+    ],
+    [
+     180,
+     "-"
+    ],
+    [
+     200,
+     "SWIPE:0.5,0.99,0.5,0.85"
+    ],
+    [
+     220,
+     "TAP:0.676,0.773"
+    ],
+    [
+     240,
+     "L3"
+    ],
+    [
+     244,
+     "-"
+    ],
+    [
+     270,
+     "A"
+    ],
+    [
+     280,
+     "-"
+    ]
+   ],
+   "shots": {
+    "buttons": 167,
+    "end": 300
+   },
+   "golden": [],
+   "checks": [
+    {
+     "rule": "GEN-10",
+     "what": "A (right) set to Nothing",
+     "type": "log",
+     "match": "^setting: button_right = none \\(this game\\)$"
+    },
+    {
+     "rule": "GEN-10",
+     "what": "SNES picked under Controls",
+     "type": "log",
+     "match": "^frame \\d+: controls snes"
+    },
+    {
+     "rule": "GEN-10",
+     "what": "A (Right) gives GBA R in the SNES layout",
+     "type": "log",
+     "match": "^frame \\d+: game keys 100$"
     }
    ]
   }

@@ -1,14 +1,20 @@
 #include "logo.h"
+#include "trace.h"
 #include "emu.h"
 #include "profiles.h"
-#ifdef __ANDROID__
+#if defined(__ANDROID__) && !defined(GBADS_LIBRETRO)
 #include "android.h"
 #endif
 
+#ifndef GBADS_ARMGBA
 #include <mgba/flags.h>
 #include <mgba/core/core.h>
+#endif
 
 #include <pthread.h>
+#ifdef __3DS__
+#include <SDL.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,44 +32,221 @@
 #include "stb_image_write.h"
 #pragma GCC diagnostic pop
 
+#include "logo_prints.h" /* (tools/make_logo_prints.py) */
+
 enum { NLAYERS = 5 }; /* bg0-3, obj */
 static volatile bool cancelAll;
+/* The queue's job running is called off (logo_yield: a game is starting
+ * whose own logo is ready): only the worker's extraction stops, not one a
+ * game's start runs itself (ui_game_prepare). */
+static volatile bool cancelJob;
+#ifdef __wasi__
+static bool onWorker; /* (no threads there) */
+#else
+static __thread bool onWorker;
+#endif
+static bool stopped(void) {
+	return cancelAll || (onWorker && cancelJob);
+}
 
 static void layers(Emu* e, int only) {
-	for (int i = 0; i < NLAYERS; ++i) e->core->enableVideoLayer(e->core, i, only == -2 || i == only);
+	emu_layers(e, only == -2 ? 0x1F : only < 0 ? 0 : 1u << only);
 }
 
 /* several layers at once (bit i: BG i, bit 4: sprites) */
 static void layer_set(Emu* e, unsigned mask) {
-	for (int i = 0; i < NLAYERS; ++i) e->core->enableVideoLayer(e->core, i, (mask >> i) & 1);
+	emu_layers(e, mask);
 }
 
-bool logo_extract(const char* romPath, const char* gameCode, const char* outPng) {
-	const MapProfile* p = profile_find(gameCode);
-	if (!p || (!p->logo.wait && !p->logo.steps[0].frames)) return false;
+static bool openFailed; /* the last extraction didn't get as far as running the game */
+/* the profile's sprites to leave out, for the render that follows */
+static void logo_hide(Emu* e, const LogoSpec* L) {
+	int n = 0;
+	while (n < 2 && (L->hide[n].x1 > L->hide[n].x0 || L->hide[n].y1 > L->hide[n].y0)) ++n;
+	emu_hide_sprites(e, n ? L->hide : NULL, n);
+}
+
+#ifndef GBADS_VERSION
+#define GBADS_VERSION "dev"
+#endif
+static void failed_path(const char* outPng, char* path, size_t n) {
+	snprintf(path, n, "%s.none", outPng);
+}
+bool logo_failed(const char* outPng) {
+	char path[1100], line[64] = "";
+	failed_path(outPng, path, sizeof(path));
+	FILE* f = fopen(path, "r");
+	if (!f) return false;
+	if (!fgets(line, sizeof(line), f)) line[0] = 0;
+	fclose(f);
+	line[strcspn(line, "\r\n")] = 0;
+	return !strcmp(line, GBADS_VERSION);
+}
+/* The ROM files whose logo wasn't like the release's (GEN-24), so they aren't tried again at
+ * every start: <outPng>.unlike, a line each, "VERSION<TAB>SIZE<TAB>MTIME<TAB>PATH" (the file
+ * changed, or a new version: tried once more). */
+static bool unlike_key(const char* romPath, char* key, size_t n) {
+	struct stat st;
+	if (stat(romPath, &st) != 0) return false;
+	snprintf(key, n, "%s\t%lld\t%lld\t%s", GBADS_VERSION, (long long) st.st_size, (long long) st.st_mtime, romPath);
+	return true;
+}
+static bool unlike_marked(const char* outPng, const char* romPath) {
+	char path[1100], key[1300], line[1300];
+	if (!unlike_key(romPath, key, sizeof(key))) return false;
+	snprintf(path, sizeof(path), "%s.unlike", outPng);
+	FILE* f = fopen(path, "r");
+	if (!f) return false;
+	bool found = false;
+	while (!found && fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		found = !strcmp(line, key);
+	}
+	fclose(f);
+	return found;
+}
+static void unlike_mark(const char* outPng, const char* romPath) {
+	char path[1100], key[1300];
+	if (unlike_marked(outPng, romPath) || !unlike_key(romPath, key, sizeof(key))) return;
+	snprintf(path, sizeof(path), "%s.unlike", outPng);
+	FILE* f = fopen(path, "a");
+	if (!f) return;
+	fprintf(f, "%s\n", key);
+	fclose(f);
+}
+
+static void failed_mark(const char* outPng, bool failed) {
+	char path[1100];
+	failed_path(outPng, path, sizeof(path));
+	if (!failed) {
+		unlink(path);
+		return;
+	}
+	FILE* f = fopen(path, "w");
+	if (!f) return;
+	fprintf(f, "%s\n", GBADS_VERSION);
+	fclose(f);
+}
+
+/* ------------------------------------------------------------ prints (GEN-24) */
+
+enum { PRINT_GX = 16, PRINT_GY = 8 };
+
+/* A logo's print, as tools/make_logo_prints.py makes them (keep the two in step): over a
+ * PRINT_GX x PRINT_GY grid of its box, each cell's share of opaque pixels and its mean
+ * brightness, transparent pixels counting as black. rgba: R, G, B, A bytes. */
+static void print_of(const uint8_t* rgba, int w, int h, unsigned char* cell) {
+	for (int cy = 0; cy < PRINT_GY; ++cy) {
+		int y0 = cy * h / PRINT_GY, y1 = (cy + 1) * h / PRINT_GY;
+		if (y1 < y0 + 1) y1 = y0 + 1;
+		if (y1 > h) y1 = h;
+		for (int cx = 0; cx < PRINT_GX; ++cx) {
+			int x0 = cx * w / PRINT_GX, x1 = (cx + 1) * w / PRINT_GX;
+			if (x1 < x0 + 1) x1 = x0 + 1;
+			if (x1 > w) x1 = w;
+			long n = 0, op = 0, lum = 0;
+			for (int y = y0; y < y1; ++y) {
+				for (int x = x0; x < x1; ++x) {
+					const uint8_t* p = &rgba[((size_t) y * w + x) * 4];
+					++n;
+					if (p[3] >= 128) ++op, lum += (p[0] * 77 + p[1] * 150 + p[2] * 29) >> 8;
+				}
+			}
+			cell[(cy * PRINT_GX + cx) * 2] = (unsigned char) (n ? op * 255 / n : 0);
+			cell[(cy * PRINT_GX + cx) * 2 + 1] = (unsigned char) (n ? lum / n : 0);
+		}
+	}
+}
+
+int logo_print_check(const char* gameCode, const uint8_t* rgba, int w, int h, int* dist) {
+	const LogoPrint* lp = NULL;
+	for (size_t i = 0; i < sizeof(logoPrints) / sizeof(logoPrints[0]) && !lp; ++i) {
+		if (!strncmp(logoPrints[i].code, gameCode, 4)) lp = &logoPrints[i];
+	}
+	if (dist) *dist = 0;
+	if (!lp || !rgba || w <= 0 || h <= 0) return -1;
+	unsigned char cell[sizeof(lp->cell)];
+	print_of(rgba, w, h, cell);
+	long sum = 0;
+	for (size_t i = 0; i < sizeof(cell); ++i) sum += abs((int) cell[i] - (int) lp->cell[i]);
+	/* (in thousandths of the most two prints can differ by) */
+	int d = (int) (sum * 1000 / ((long) sizeof(cell) * 255));
+	if (dist) *dist = d;
+	/* Alike: within a tenth of the release's size each way, and of its print. Regions of
+	 * one game differ by up to about 0.09 (another language's subtitle), different games
+	 * by about 0.29 (median, the fixtures' 221 releases, Nov 28, 2026). */
+	bool sizeOk = abs(w - lp->w) * 10 <= lp->w && abs(h - lp->h) * 10 <= lp->h;
+	return sizeOk && d <= LOGO_PRINT_NEAR;
+}
+
+/* want: the ROM's CRC32 as played must be this known mod's, or (0) not a known
+ * mod's (GEN-20); NULL: any ROM */
+static bool extract(const char* romPath, const char* gameCode, const char* outPng, const uint32_t* want) {
+	/* The game's own profile, not the one being played's (issue #123): profile_find
+	 * gives the profile profile_set_rom rewrites each time a game starts (a romhack's
+	 * addresses, a colour patch's colours), which a game started while this job runs
+	 * would change under it. Nothing a logo uses is in what it rewrites: a colour
+	 * swap changes probes, glyphs, recolour, tab colours, bgColor and rate.text,
+	 * never the LogoSpec, and a romhack's own logo is in logoFor, picked below by
+	 * this job's own ROM's CRC32. */
+	const MapProfile* p = profile_find_stable(gameCode);
+	if (!p) return false;
 	Emu e;
-	if (!emu_open(&e, romPath, NULL, false)) return false;
+	/* a game whose logos are per ROM file: the file's own logo, whatever
+	 * patch is beside it or switched on (a patched game shows its base's) */
+	if (p->logoPerRom) emu_open_unpatched(true);
+#ifdef __3DS__
+	void emu_read_cancel(const volatile bool* flag);
+	emu_read_cancel(&cancelJob);
+#endif
+	bool opened = emu_open(&e, romPath, NULL, false);
+#ifdef __3DS__
+	emu_read_cancel(NULL);
+#endif
+	if (p->logoPerRom) emu_open_unpatched(false);
+	if (!opened) {
+		openFailed = true;
+		return false;
+	}
+	/* this ROM's recipe (a romhack's own, by its CRC32 as played: the file's
+	 * for a game whose logos are per ROM file, which never uses a patched
+	 * copy (a patched game is the base game: it uses the base's logo, from
+	 * the unpatched file)) */
+	const LogoSpec* L = profile_logo_spec(p, e.romCrc);
+	if ((!L->wait && !L->steps[0].frames) || (p->logoPerRom && e.romCrc != e.fileCrc)) {
+		emu_close(&e);
+		return false;
+	}
+	/* the release's logo from a ROM that's no known dump: checked against the release's
+	 * print before it's kept (GEN-24) */
+	bool unknownRom = want && !*want && !p->logoPerRom && profile_dump(gameCode, e.romCrc, NULL) == DUMP_MODIFIED;
+	uint32_t romCrc = e.romCrc;
+	if (want && !p->logoPerRom && (*want ? e.romCrc != *want : profile_known_mod(gameCode, e.romCrc))) {
+		fprintf(stderr, "logo: %s is CRC32 %08x as played, not the ROM %s is for\n", romPath, e.romCrc, outPng);
+		emu_close(&e);
+		return false;
+	}
 	/* the profile's patches for this copy only, all or none (another
 	 * revision of the ROM is left alone) */
 	bool patchOk = true;
-	for (int k = 0; k < 2 && p->logo.patch[k].addr; ++k) {
-		const RomPatch* r = &p->logo.patch[k];
+	for (int k = 0; k < 2 && L->patch[k].addr; ++k) {
+		const RomPatch* r = &L->patch[k];
 		for (int i = 0; i < r->len; ++i) patchOk &= emu_read8(&e, r->addr + i) == (r->orig ? r->orig[i] : 0xFF);
 	}
-	for (int k = 0; k < 2 && patchOk && p->logo.patch[k].addr; ++k) {
-		const RomPatch* r = &p->logo.patch[k];
-		for (int i = 0; i < r->len; ++i) e.core->rawWrite8(e.core, r->addr + i, -1, r->bytes[i]);
+	for (int k = 0; k < 2 && patchOk && L->patch[k].addr; ++k) {
+		const RomPatch* r = &L->patch[k];
+		for (int i = 0; i < r->len; ++i) emu_write8(&e, r->addr + i, r->bytes[i]);
 	}
 
-	for (int i = 0; i < 24 && p->logo.steps[i].frames && !cancelAll; ++i) {
-		for (int f = 0; f < p->logo.steps[i].frames && !cancelAll; ++f) emu_frame(&e, p->logo.steps[i].keys);
+	for (int i = 0; i < 24 && L->steps[i].frames && !stopped(); ++i) {
+		for (int f = 0; f < L->steps[i].frames && !stopped(); ++f) emu_frame(&e, L->steps[i].keys);
 	}
-	for (int f = 0; f < p->logo.wait && !cancelAll; ++f) emu_frame(&e, 0);
-	if (p->logo.pressStart) {
+	for (int f = 0; f < L->wait && !stopped(); ++f) emu_frame(&e, 0);
+	if (L->pressStart) {
 		for (int f = 0; f < 4; ++f) emu_frame(&e, K_START);
-		for (int f = 0; f < p->logo.wait2 && !cancelAll; ++f) emu_frame(&e, 0);
+		for (int f = 0; f < L->wait2 && !stopped(); ++f) emu_frame(&e, 0);
 	}
-	if (cancelAll) {
+	if (stopped()) {
 		emu_close(&e);
 		return false;
 	}
@@ -73,36 +256,47 @@ bool logo_extract(const char* romPath, const char* gameCode, const char* outPng)
 	uint32_t* back = malloc(GBA_W * GBA_H * 4);
 	uint32_t* fg = malloc(GBA_W * GBA_H * 4);
 	uint8_t* opaque = calloc(GBA_W * GBA_H, 1);
+	if (!st || !back || !fg || !opaque) {
+		emu_close(&e);
+		free(st), free(back), free(fg), free(opaque);
+		return false;
+	}
 	emu_state_save(&e, st);
+	/* (a pixel of the logo's layer the backdrop's colour is still the
+	 * logo's: Sonic Advance 3's white glow on white) */
+	emu_mark_backdrop(&e, true);
 	/* Layer switches only take effect when the display registers are
 	 * written; loading the state after setting them rewrites the registers
 	 * (some titles, e.g. Circle of the Moon JP, never rewrite them). */
 	layers(&e, -1); /* backdrop only */
 	emu_state_load(&e, st);
 	emu_frame(&e, 0);
-	memcpy(back, e.fb, GBA_W * GBA_H * 4);
-	if (p->logo.mask) layers(&e, -2); /* a mask cuts the logo out of the whole picture */
-	else if (p->logo.layers) layer_set(&e, p->logo.layers); /* a logo over several layers (FFTA: its shadow) */
-	else layers(&e, p->logo.layer);
+	memcpy(back, emu_fb(&e), GBA_W * GBA_H * 4);
+	if (L->mask) layers(&e, -2); /* a mask cuts the logo out of the whole picture */
+	else if (L->layers) layer_set(&e, L->layers); /* a logo over several layers (FFTA: its shadow) */
+	else layers(&e, L->layer);
 	emu_state_load(&e, st);
+	logo_hide(&e, L);
 	emu_frame(&e, 0);
-	memcpy(fg, e.fb, GBA_W * GBA_H * 4);
-	if (!p->logo.mask && p->logo.layers && p->logo.objMaxY > 0 && p->logo.objMaxY < GBA_H) {
+	memcpy(fg, emu_fb(&e), GBA_W * GBA_H * 4);
+	if (!L->mask && L->layers && L->objMaxY > 0 && L->objMaxY < GBA_H) {
 		/* below objMaxY, the BG layers without the sprites (Summon Night:
 		 * its PRESS START BUTTON is a sprite across the sword's hilt) */
-		layer_set(&e, p->logo.layers & ~0x10u);
+		layer_set(&e, L->layers & ~0x10u);
 		emu_state_load(&e, st);
 		emu_frame(&e, 0);
-		memcpy(fg + p->logo.objMaxY * GBA_W, e.fb + p->logo.objMaxY * GBA_W, (size_t) (GBA_H - p->logo.objMaxY) * GBA_W * 4);
+		memcpy(fg + L->objMaxY * GBA_W, emu_fb(&e) + L->objMaxY * GBA_W, (size_t) (GBA_H - L->objMaxY) * GBA_W * 4);
 	}
-	if (!p->logo.mask && p->logo.layers && p->logo.lowFrom > 0 && p->logo.lowFrom < GBA_H) {
+	if (!L->mask && L->layers && L->lowFrom > 0 && L->lowFrom < GBA_H) {
 		/* from lowFrom down, only lowLayers (Sonic Pinball Party: its
 		 * badge's lowest rows beside the copyright line's) */
-		layer_set(&e, p->logo.lowLayers);
+		layer_set(&e, L->lowLayers);
 		emu_state_load(&e, st);
+		logo_hide(&e, L);
 		emu_frame(&e, 0);
-		memcpy(fg + p->logo.lowFrom * GBA_W, e.fb + p->logo.lowFrom * GBA_W, (size_t) (GBA_H - p->logo.lowFrom) * GBA_W * 4);
+		memcpy(fg + L->lowFrom * GBA_W, emu_fb(&e) + L->lowFrom * GBA_W, (size_t) (GBA_H - L->lowFrom) * GBA_W * 4);
 	}
+	emu_hide_sprites(&e, NULL, 0);
 	layers(&e, -2);
 	emu_close(&e);
 	free(st);
@@ -115,8 +309,8 @@ bool logo_extract(const char* romPath, const char* gameCode, const char* outPng)
 		stbi_write_png(dbg, GBA_W, GBA_H, 4, back, GBA_W * 4);
 	}
 	uint8_t* inMask = NULL;
-	if (p->logo.mask) {
-		const LogoMask* m = p->logo.mask;
+	if (L->mask) {
+		const LogoMask* m = L->mask;
 		inMask = calloc(GBA_W * GBA_H, 1);
 		int pos = 0;
 		for (int r = 0; r < m->nRuns; ++r) {
@@ -135,24 +329,28 @@ bool logo_extract(const char* romPath, const char* gameCode, const char* outPng)
 	}
 	/* opaque mask and bounding box above maxY */
 	int x0 = GBA_W, y0 = GBA_H, x1 = -1, y1 = -1, count = 0;
-	int maxY = p->logo.maxY ? p->logo.maxY : GBA_H;
-	int maxX = p->logo.maxX ? p->logo.maxX : GBA_W;
-	for (int y = p->logo.minY; y < maxY; ++y) {
-		for (int x = p->logo.minX; x < maxX; ++x) {
+	int maxY = L->maxY ? L->maxY : GBA_H;
+	int maxX = L->maxX ? L->maxX : GBA_W;
+	for (int y = L->minY; y < maxY; ++y) {
+		for (int x = L->minX; x < maxX; ++x) {
 			uint32_t c = fg[y * GBA_W + x];
 			bool clear = inMask ? !inMask[y * GBA_W + x] : c == back[y * GBA_W + x];
-			if (p->logo.blackIsClear && (c & 0xFF) < 24 && ((c >> 8) & 0xFF) < 24 && ((c >> 16) & 0xFF) < 24) clear = true;
+			if (L->blackIsClear && (c & 0xFF) < 24 && ((c >> 8) & 0xFF) < 24 && ((c >> 16) & 0xFF) < 24) clear = true;
+			for (int h = 0; h < 2; ++h) {
+				const typeof(L->holes[0])* hb = &L->holes[h];
+				if (hb->x1 > hb->x0 && x >= hb->x0 && x <= hb->x1 && y >= hb->y0 && y <= hb->y1) clear = true;
+			}
 			if (!clear) opaque[y * GBA_W + x] = 1;
 		}
 	}
-	if (p->logo.lightEdgeClear) {
+	if (L->lightEdgeClear) {
 		/* the layer's light background (Pokemon Pinball's white, striped):
 		 * light grey to white pixels reached from the picture's edges
 		 * through others like them, not the logo's own white inside it */
 		int* stack = malloc(sizeof(int) * GBA_W * GBA_H);
 		uint8_t* seen = calloc(GBA_W * GBA_H, 1);
 		int n = 0;
-		for (int y = 0; y < maxY; ++y) {
+		for (int y = 0; stack && seen && y < maxY; ++y) {
 			for (int x = 0; x < GBA_W; ++x) {
 				if (x == 0 || y == 0 || x == GBA_W - 1 || y == maxY - 1) stack[n++] = y * GBA_W + x, seen[y * GBA_W + x] = 1;
 			}
@@ -184,7 +382,7 @@ bool logo_extract(const char* romPath, const char* gameCode, const char* outPng)
 			}
 		}
 	}
-	if (p->logo.edgeClear[0]) {
+	if (L->edgeClear[0]) {
 		int* stack = malloc(sizeof(int) * GBA_W * GBA_H);
 		uint8_t* seen = calloc(GBA_W * GBA_H, 1);
 		int n = 0;
@@ -201,8 +399,8 @@ bool logo_extract(const char* romPath, const char* gameCode, const char* outPng)
 				uint32_t c = fg[i];
 				int r = c & 0xFF, g = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
 				bool clearIt = false;
-				for (int k = 0; k < 4 && p->logo.edgeClear[k] && !clearIt; ++k) {
-					uint32_t e = p->logo.edgeClear[k];
+				for (int k = 0; k < 8 && L->edgeClear[k] && !clearIt; ++k) {
+					uint32_t e = L->edgeClear[k];
 					clearIt = abs(r - (int) (e >> 16 & 0xFF)) + abs(g - (int) (e >> 8 & 0xFF)) + abs(b - (int) (e & 0xFF)) < 20;
 				}
 				if (!clearIt) continue;
@@ -252,16 +450,16 @@ bool logo_extract(const char* romPath, const char* gameCode, const char* outPng)
 		free(q);
 		free(done);
 	}
-	if (p->logo.shadow[0] && p->logo.shadowReach > 0) {
+	if (L->shadow[0] && L->shadowReach > 0) {
 		/* (logo.shadow: row by row, each shadow pixel kept or not) */
-		int reach = p->logo.shadowReach;
+		int reach = L->shadowReach;
 		uint8_t* shade = calloc(GBA_W * GBA_H, 1); /* 1 shadow, 2 shadow kept */
 		for (int i = 0; shade && i < GBA_W * maxY; ++i) {
 			if (!opaque[i]) continue;
 			uint32_t c = fg[i];
 			int r = c & 0xFF, g = (c >> 8) & 0xFF, b = (c >> 16) & 0xFF;
-			for (int k = 0; k < 2 && p->logo.shadow[k]; ++k) {
-				uint32_t e = p->logo.shadow[k];
+			for (int k = 0; k < 2 && L->shadow[k]; ++k) {
+				uint32_t e = L->shadow[k];
 				if (abs(r - (int) (e >> 16 & 0xFF)) + abs(g - (int) (e >> 8 & 0xFF)) + abs(b - (int) (e & 0xFF)) < 12) shade[i] = 1;
 			}
 		}
@@ -296,7 +494,7 @@ bool logo_extract(const char* romPath, const char* gameCode, const char* outPng)
 	if (count >= 400) {
 		int w = x1 - x0 + 1, h = y1 - y0 + 1;
 		uint8_t* rgba = malloc((size_t) w * h * 4);
-		for (int y = 0; y < h; ++y) {
+		for (int y = 0; rgba && y < h; ++y) {
 			for (int x = 0; x < w; ++x) {
 				int i = (y0 + y) * GBA_W + x0 + x;
 				uint32_t c = fg[i];
@@ -307,13 +505,41 @@ bool logo_extract(const char* romPath, const char* gameCode, const char* outPng)
 				o[3] = opaque[i] ? 255 : 0;
 			}
 		}
+		int dist = 0, like = rgba ? logo_print_check(gameCode, rgba, w, h, &dist) : -1;
+		if (!want && like >= 0) /* (the harness: says how it compares, for the logo cases) */
+			fprintf(stderr, "logo print: %s (%d.%03d)\n", like ? "like" : "unlike", dist / 1000, dist % 1000);
+		if (unknownRom && like == 0) {
+			/* The release's logo from a ROM GBA DS doesn't know, not like the release's
+			 * (GEN-24): not kept; the game's name meanwhile, and this ROM file isn't
+			 * tried again by this version */
+			fprintf(stderr, "logo: %s from %s (CRC32 %08x, not a known dump) is %dx%d, not like the release's logo "
+			                "(print %d.%03d off): not kept\n",
+			        gameCode, romPath, romCrc, w, h, dist / 1000, dist % 1000);
+			unlike_mark(outPng, romPath);
+			free(rgba);
+			free(back);
+			free(fg);
+			free(opaque);
+			free(inMask);
+			return false;
+		}
+		/* (the temporary file is this process's and this copy of the code's
+		 * own: two copies of a libretro core, RetroArch's run-ahead one, can
+		 * make the same logo at once; outPng only ever appears whole) */
 		char tmp[1100];
-		snprintf(tmp, sizeof(tmp), "%s.tmp", outPng);
-		ok = stbi_write_png(tmp, w, h, 4, rgba, w * 4) && rename(tmp, outPng) == 0;
+#ifdef __wasi__
+		snprintf(tmp, sizeof(tmp), "%s.%lx.tmp", outPng, (unsigned long) (uintptr_t) &cancelAll);
+#else
+		snprintf(tmp, sizeof(tmp), "%s.%ld-%lx.tmp", outPng, (long) getpid(), (unsigned long) (uintptr_t) &cancelAll);
+#endif
+		ok = rgba && stbi_write_png(tmp, w, h, 4, rgba, w * 4) && rename(tmp, outPng) == 0;
+		if (!ok) unlink(tmp);
 		free(rgba);
 		fprintf(stderr, "logo: %s %dx%d -> %s\n", gameCode, w, h, ok ? outPng : "write failed");
+		if (ok) failed_mark(outPng, false);
 	} else {
 		fprintf(stderr, "logo: %s not found on the title screen (%d px)\n", gameCode, count);
+		failed_mark(outPng, true); /* (not again at every start: logo_failed) */
 	}
 	free(back);
 	free(fg);
@@ -322,10 +548,35 @@ bool logo_extract(const char* romPath, const char* gameCode, const char* outPng)
 	return ok;
 }
 
+bool logo_extract(const char* romPath, const char* gameCode, const char* outPng) {
+	return extract(romPath, gameCode, outPng, NULL);
+}
+
+uint32_t logo_mod_crc(const char* code, uint32_t romCrc) {
+	const MapProfile* prof = profile_find(code);
+	return prof && !prof->logoPerRom && profile_known_mod(code, romCrc) ? romCrc : 0;
+}
+
+void logo_cache_path(const char* stateDir, const char* code, uint32_t romCrc, uint32_t fileCrc, char* out, size_t n) {
+	const MapProfile* prof = profile_find(code);
+	if (prof && prof->logoPerRom && fileCrc) {
+		snprintf(out, n, "%s/logos/%.4s-%08X.png", stateDir, code, fileCrc);
+		return;
+	}
+	uint32_t mod = logo_mod_crc(code, romCrc);
+	char key[16];
+	if (mod) snprintf(key, sizeof(key), "%.4s-%08X", code, mod);
+	else snprintf(key, sizeof(key), "%.4s", code);
+	const LogoSpec* spec = profile_logo_spec(prof, mod); /* (a known mod's own recipe, if it has one) */
+	if (spec && spec->rev) snprintf(out, n, "%s/logos/%s-r%d.png", stateDir, key, spec->rev);
+	else snprintf(out, n, "%s/logos/%s.png", stateDir, key);
+}
+
 /* ------------------------------------------------------------ queue */
 
 typedef struct Job {
 	char rom[1024], code[5], out[1024];
+	uint32_t crc; /* the known mod it's for, or 0 (GEN-20) */
 	bool urgent; /* runs while the queue's paused: the game being started or played */
 	struct Job* next;
 } Job;
@@ -345,41 +596,98 @@ static bool exists(const char* p) {
 	return stat(p, &st) == 0;
 }
 
-static void do_job(Job* j) {
+#ifdef __3DS__
+/* A logo that couldn't be made is noted beside where it would be, so the
+ * console doesn't run the game's title screen again at every start. */
+static void none_path(const char* out, char* p, size_t n) {
+	snprintf(p, n, "%s.none", out);
+}
+#endif
+
+/* False: called off (logo_yield), the job kept for later. */
+static bool do_job(Job* j) {
 	if (!exists(j->out)) {
-		logo_extract(j->rom, j->code, j->out);
+#ifdef __3DS__
+		Uint32 t0 = SDL_GetTicks();
+		openFailed = false;
+		bool ok = extract(j->rom, j->code, j->out, &j->crc);
+		fprintf(stderr, "logo: %s %s after %u ms\n", j->code, ok ? "made" : stopped() ? "stopped" : "not made", (unsigned) (SDL_GetTicks() - t0));
+		if (!ok && !stopped() && !openFailed) {
+			char none[1100];
+			none_path(j->out, none, sizeof(none));
+			FILE* f = fopen(none, "w");
+			if (f) fclose(f);
+		}
+#else
+		extract(j->rom, j->code, j->out, &j->crc);
+#endif
+		if (onWorker && cancelJob && !exists(j->out)) return false;
 	}
 	free(j);
 	__atomic_add_fetch(&generation, 1, __ATOMIC_SEQ_CST);
+	return true;
+}
+
+/* (qlock held) the first job, or while paused the first urgent one; NULL if none */
+static Job* take_job(void) {
+	Job** at = &queue;
+	while (*at && paused && !(*at)->urgent) at = &(*at)->next;
+	Job* j = *at;
+	if (j) *at = j->next;
+	return j;
+}
+
+/* (qlock held) a job taken from the queue, done with the lock let go meanwhile.
+ * One called off for a game starting (only on the worker: logo_request) goes
+ * back in the queue, after the urgent ones, to be made once the list is back. */
+static void run_job(Job* j) {
+	snprintf(current, sizeof(current), "%s", j->code);
+	cancelJob = false;
+	pthread_mutex_unlock(&qlock);
+	double tJob = trace_ms();
+	char jobCode[8];
+	snprintf(jobCode, sizeof(jobCode), "%.4s", j->code); /* (do_job frees the job when it is done) */
+	const bool jobUrgent = j->urgent;
+	bool done = do_job(j);
+	if (traceOn && done) {
+		trace("logo: %s extraction took %.0f ms%s", jobCode, trace_ms() - tJob, jobUrgent ? " (asked for by the game being played)" : "");
+		TRACE_ADD("logo.extract_ms", trace_ms() - tJob);
+	}
+	pthread_mutex_lock(&qlock);
+	current[0] = 0;
+	cancelJob = false;
+	if (done) {
+		--pending;
+		++finished;
+	} else {
+		fprintf(stderr, "logo: %s put off (a game is starting)\n", j->code);
+		j->urgent = false;
+		Job** tail = &queue;
+		while (*tail && (*tail)->urgent) tail = &(*tail)->next;
+		j->next = *tail;
+		*tail = j;
+	}
 }
 
 static void* worker(void* arg) {
 	(void) arg;
+	trace_thread("gbads-logo");
 	/* background work: let the game (and its audio) have the CPU first */
 #ifndef __wasi__
 	setpriority(PRIO_PROCESS, (id_t) syscall(SYS_gettid), 19);
 #endif
-#ifdef __ANDROID__
+#if defined(__ANDROID__) && !defined(GBADS_LIBRETRO)
 	android_pin_worker_thread("logo extraction");
 #endif
+	onWorker = true;
 	pthread_mutex_lock(&qlock);
 	while (!stopping) {
-		/* the first job, or while paused the first urgent one */
-		Job** at = &queue;
-		while (*at && paused && !(*at)->urgent) at = &(*at)->next;
-		Job* j = *at;
+		Job* j = take_job();
 		if (!j) {
 			pthread_cond_wait(&qcond, &qlock);
 			continue;
 		}
-		*at = j->next;
-		snprintf(current, sizeof(current), "%s", j->code);
-		pthread_mutex_unlock(&qlock);
-		do_job(j);
-		pthread_mutex_lock(&qlock);
-		current[0] = 0;
-		--pending;
-		++finished;
+		run_job(j);
 		pthread_cond_broadcast(&qcond);
 	}
 	pthread_mutex_unlock(&qlock);
@@ -391,7 +699,7 @@ static void* worker(void* arg) {
  * queued again until the next start: each finished job makes the game list
  * reload its logos, which asked for the missing one again, so one failure
  * looped for ever (and "Preparing games" counted up without end). */
-static char (*tried)[1024];
+static char (*tried)[2100];
 static int nTried, capTried;
 
 static bool tried_before(const char* out) {
@@ -400,7 +708,7 @@ static bool tried_before(const char* out) {
 	}
 	if (nTried == capTried) {
 		int cap = capTried ? capTried * 2 : 32;
-		char (*t)[1024] = realloc(tried, sizeof(*tried) * cap);
+		char (*t)[2100] = realloc(tried, sizeof(*tried) * cap);
 		if (!t) return false;
 		tried = t;
 		capTried = cap;
@@ -409,22 +717,32 @@ static bool tried_before(const char* out) {
 	return false;
 }
 
-static void enqueue(const char* romPath, const char* gameCode, const char* outPng) {
+static void enqueue(const char* romPath, const char* gameCode, uint32_t crc, const char* outPng) {
 	pthread_mutex_lock(&qlock);
 	for (Job* j = queue; j; j = j->next) {
-		if (!strcmp(j->out, outPng)) {
+		if (!strcmp(j->out, outPng) && !strcmp(j->rom, romPath)) {
 			pthread_mutex_unlock(&qlock);
 			return;
 		}
 	}
-	if (tried_before(outPng)) {
+	/* (per ROM: one refused for being another version leaves the file to the
+	 * others, GEN-20; and apart while a game's played, as its own patches
+	 * apply there) */
+	char key[2100];
+	snprintf(key, sizeof(key), "%s%s|%s", paused ? "game:" : "", outPng, romPath);
+	if (logo_failed(outPng) || (!crc && unlike_marked(outPng, romPath)) || tried_before(key)) {
 		pthread_mutex_unlock(&qlock);
 		return;
 	}
 	Job* j = calloc(1, sizeof(*j));
+	if (!j) {
+		pthread_mutex_unlock(&qlock);
+		return;
+	}
 	snprintf(j->rom, sizeof(j->rom), "%s", romPath);
 	snprintf(j->code, sizeof(j->code), "%.4s", gameCode);
 	snprintf(j->out, sizeof(j->out), "%s", outPng);
+	j->crc = crc;
 	j->urgent = paused; /* (asked for by the game being played: its own logo) */
 	if (!pending) finished = 0;
 	++pending;
@@ -436,10 +754,30 @@ static void enqueue(const char* romPath, const char* gameCode, const char* outPn
 		while (*tail) tail = &(*tail)->next;
 	}
 	*tail = j;
-	/* (GBADS_SYNC=1, regression tests: inline too, like the web build) */
-	if (!running && !(getenv("GBADS_SYNC") && atoi(getenv("GBADS_SYNC")))) running = pthread_create(&thread, NULL, worker, NULL) == 0;
+	/* (emu_sync_work: the regression tests, a core's choice: inline too, like the web build) */
+	if (!running && !emu_sync_work()) running = pthread_create(&thread, NULL, worker, NULL) == 0;
 	if (!running) {
-		/* no threads (the web build), or GBADS_SYNC: the work now */
+		/* no threads (the web build), or emu_sync_work: the work now */
+#ifdef __wasi__
+		/* (the web build: only a game's own logo, asked for while it's
+		 * played; the rest one a frame, logo_step, so the game list shows
+		 * at once and the logos fill in, as a thread's would) */
+		if (!j->urgent) {
+			pthread_mutex_unlock(&qlock);
+			return;
+		}
+		for (Job** at = &queue; *at;) {
+			Job* q = *at;
+			if (!q->urgent) {
+				at = &q->next;
+				continue;
+			}
+			*at = q->next;
+			do_job(q);
+			--pending;
+			++finished;
+		}
+#else
 		while (queue) {
 			Job* q = queue;
 			queue = q->next;
@@ -447,6 +785,7 @@ static void enqueue(const char* romPath, const char* gameCode, const char* outPn
 			--pending;
 			++finished;
 		}
+#endif
 		pthread_mutex_unlock(&qlock);
 		return;
 	}
@@ -454,11 +793,30 @@ static void enqueue(const char* romPath, const char* gameCode, const char* outPn
 	pthread_mutex_unlock(&qlock);
 }
 
-void logo_request(const char* romPath, const char* gameCode, const char* outPng) {
+/* The web build (no threads): the next job, as the worker would take it (while
+ * a game's played, only urgent ones), once a frame: the game list and the
+ * game call it before each frame they draw. Elsewhere a thread does them. */
+#ifdef __wasi__
+void logo_step(void) {
+	pthread_mutex_lock(&qlock);
+	Job* j = take_job();
+	if (j) run_job(j);
+	pthread_mutex_unlock(&qlock);
+}
+#endif
+
+void logo_request(const char* romPath, const char* gameCode, uint32_t crc, const char* outPng) {
 	if (exists(outPng)) return;
-	const MapProfile* p = profile_find(gameCode);
+#ifdef __3DS__
+	{
+		char none[1100];
+		none_path(outPng, none, sizeof(none));
+		if (exists(none)) return;
+	}
+#endif
+	const MapProfile* p = profile_find_stable(gameCode); /* (as extract's) */
 	if (!p || (!p->logo.wait && !p->logo.steps[0].frames)) return;
-	enqueue(romPath, gameCode, outPng);
+	enqueue(romPath, gameCode, crc, outPng);
 }
 
 void logo_front(const char* gameCode, bool urgent) {
@@ -491,6 +849,11 @@ bool logo_busy(const char* gameCode) {
 	return busy;
 }
 
+void logo_yield(const char* gameCode) {
+	pthread_mutex_lock(&qlock);
+	if (current[0] && strncmp(current, gameCode, 4)) cancelJob = true;
+	pthread_mutex_unlock(&qlock);
+}
 void logo_pause(bool on) {
 	pthread_mutex_lock(&qlock);
 	paused = on;
@@ -522,5 +885,14 @@ void logo_shutdown(void) {
 	pthread_cond_signal(&qcond);
 	pthread_mutex_unlock(&qlock);
 	if (running) pthread_join(thread, NULL);
+	/* (as at the start: a libretro core's retro_init can follow, in the same
+	 * process, and ask again) */
+	pthread_mutex_lock(&qlock);
 	running = false;
+	stopping = false;
+	free(tried);
+	tried = NULL;
+	nTried = capTried = 0;
+	pthread_mutex_unlock(&qlock);
+	cancelAll = false;
 }

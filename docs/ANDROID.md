@@ -13,9 +13,12 @@ with the same behaviour as the ROCKNIX build: game on one screen, map or
 logo (and the Tony Hawk goal sheet and Controls picker) on the other, the
 pause menu and game list on the touchscreen.
 
-The ROCKNIX build stays the main product. Android work happens on an
-`android` branch off `dev` and is merged into `dev` once it builds and the
-ROCKNIX build is unaffected.
+The Linux build stays the main product. Android work happens on a branch
+of its own cut from `dev` (an issue's, `issue-124`, or a topic branch named
+for the work) and is merged into `dev` once it builds, is tried on the device
+and the Linux build is unaffected (CLAUDE.md, "Branches"). Until Nov 27, 2026
+it went on a standing `android` branch; that branch is gone, and the
+"`android`" in older section titles below is history.
 
 ## What carries over
 
@@ -108,8 +111,9 @@ APK.
 The Claude workspace can't download Google's Android SDK/NDK (blocked), so
 APKs are built by **GitHub Actions** (its Ubuntu runners include the SDK and
 NDK): a workflow at `.github/workflows/android.yml` builds on every push to
-`android`/`dev` and uploads the APK as a run artifact. The owner downloads
-it from the Actions tab and sideloads it.
+`dev` and uploads the APK as a run artifact; on any other branch, dispatch
+it (`gh api -X POST repos/kyannon/gba-ds/actions/workflows/android.yml/dispatches
+-f ref=BRANCH`). The owner downloads it from the Actions tab and sideloads it.
 
 - If a session can't push workflow files (GitHub needs the `workflow`
   permission for that), the session gives the owner the file to commit
@@ -122,6 +126,17 @@ it from the Actions tab and sideloads it.
   session generates the keystore (keytool is available) and hands it to the
   owner to add under Settings > Secrets and variables > Actions; the
   keystore itself is never committed.
+- **Maven Central's HTTP 429** ("Too Many Requests" while Gradle resolves a
+  dependency) is a rate limit on GitHub's shared runners, not the code.
+  Since Nov 27, 2026 (branch `android-fix-rate-limiting`) the workflow keeps
+  Gradle's downloads in a cache on every branch (`cache-read-only: false`:
+  setup-gradle otherwise saves only on `main`, where the workflow never
+  runs, so every run downloaded everything), and the Build step tries once
+  more after 90 seconds when the log shows a 429 (a "Maven Central rate
+  limit" warning on the run). A new branch's first run still starts with an
+  empty cache. If a run still fails on a 429 after both tries, re-run it:
+  `gh api -X POST repos/kyannon/gba-ds/actions/runs/<id>/rerun-failed-jobs`.
+  The job stops after 20 minutes (a normal run takes 2-3).
 
 ## First milestone (proof of concept)
 
@@ -290,7 +305,7 @@ After the first milestone:
   the game thread through JNI on the activity), the tree URI turned into a
   plain path (All files access), saved as `rom_dir` in
   `<state_dir>/library.cfg` (loaded after prefs.cfg on every platform).
-  library.cfg also holds `library_view` (list/grid) on every platform;
+  library.cfg also holds `library_view` (list/grid/grid3) on every platform;
   both are written by `save_library_cfg()` in library.c, so neither is lost.
   "ROM Folder" is a Futura label (MENU_TEXTS; brand_data.c regenerated).
 - Every game was listed twice on the device: the default rom_dir had
@@ -341,17 +356,24 @@ CHANGELOG until someone tests them on a more capable device.
   with another game (or the game list), GbaDsActivity.onNewIntent sends
   SDL a quit (the game saves its resume point), and onDestroy starts the
   launcher again with the new game before exiting the process.
-  ES-DE (custom systems):
-    es_find_rules.xml:
-      <emulator name="GBA-DS">
-          <!-- Game Boy Advance, dual screen: GBA DS -->
-          <rule type="androidpackage">
-              <entry>io.github.kyannon.gbads/.LauncherActivity</entry>
-          </rule>
-      </emulator>
-    es_systems.xml, in the gba system:
-      <command label="GBA DS (Standalone)">%EMULATOR_GBA-DS% %ACTIVITY_CLEAR_TASK% %ACTIVITY_CLEAR_TOP% %DATA%=%ROMSAF%</command>
-    (or %EXTRA_rom%=%ROM% instead of %DATA%=%ROMSAF%)
+  ES-DE: Settings > "GBA DS in ES-DE" (src/esde.c, the row only when
+    ES-DE's folder is found: /storage/emulated/0/ES-DE, else
+    /storage/<volume>/ES-DE, with settings/es_settings.xml;
+    GBADS_ESDE_DIR overrides for the desktop test kit) writes into
+    ES-DE/custom_systems: the GBA-DS find rule (androidpackage
+    io.github.kyannon.gbads/.LauncherActivity) in es_find_rules.xml, and
+    `<command label="GBA DS (Standalone)">%EMULATOR_GBA-DS%
+    %ACTIVITY_CLEAR_TASK% %ACTIVITY_CLEAR_TOP% %EXTRA_rom%=%ROM%</command>`
+    first in es_systems.xml's gba system (the default emulator): into the
+    player's own gba system, else a copy of ES-DE's (esde.c GBA_BODY, from
+    ES-DE's resources/systems/android/es_systems.xml; its RetroArch lines
+    end in %ROMSAF% when es_settings.xml has RetroArchSAFMode on, as
+    es_systems_saf.xml does), marked with a "gba-ds:" comment. main.c
+    refreshes it at start; Off takes out only GBA DS's parts (a file left
+    with no system / emulator is deleted). %EXTRA_rom%=%ROM% (a path, not
+    %ROMSAF%) so patches beside the game apply. When ES-DE changes its own
+    gba system, update GBA_BODY (the copy is rewritten at the next start).
+    Checked on the RG DS Plus (GammaOS + ES-DE, Nov 14, 2026).
   Daijisho player: package io.github.kyannon.gbads, activity
   .LauncherActivity, `-a android.intent.action.VIEW -d {file.uri}` (or
   `-e rom {file.path}`).
@@ -450,8 +472,8 @@ frontend launch intents.
   futimens + msync + fsync, on the game thread; fsync on Android's shared
   storage is slow). emu.c now wraps the save's VFile on Android
   (async_save_open): still the mapped file, but sync hands the fsync to a
-  worker thread; close waits for it. Desktop: -DGBADS_ASYNC_SAVE turns it
-  on (tested: same .sav as without). Also early in that session, a few
+  worker thread; close waits for it. Since v1.5.3 every build but the web
+  one does this (issue #50, ROCKNIX); it gave the same .sav as without. Also early in that session, a few
   100-600 ms draws of one screen (frames 670-1090), cause unknown.
 - Aria of Sorrow log (owner, 2026-10-15), first ~90 s with the map screen
   static (logo / no map yet: bottom redrawn 5 of 300 frames), then the map
@@ -646,6 +668,19 @@ line as on Linux (left/right between them). hotkeys.c calls B_HOME "Back"
 on Android (HOME_TITLE): BACK is HOME there (ui.c), so the default hotkey
 is BACK.
 
+### Back vs Select on a pad with both keys (AYN Thor report, Nov 24, 2026)
+
+SDL's Android joystick code maps a gamepad's KEYCODE_BACK and
+KEYCODE_BUTTON_SELECT to the same controller button (SDL_sysjoystick.c
+`keycode_to_SDL`), and SDLActivity consumes the Back key for such a device,
+so the keyboard Back key ui.c turns into HOME never arrives. On the Thor,
+which has both keys, Back therefore counted as Select (a hotkey remap took
+it for Select). `GbaDsActivity.dispatchKeyEvent` now sends a gamepad's Back
+on as the keyboard Back key (`SDLActivity.onNativeKeyDown`) when the device
+also has a Select key (`InputDevice.hasKeys`); a pad with only one of the
+two, and the system's own Back, are left as they were. Not tried on a
+Thor: whether `hasKeys` says yes for its Back and Select.
+
 ## GBA DS's folder, chosen (issue #34, Nov 11, 2026)
 
 Settings > Folders > Choose GBA DS folder (FB_DATA, PICK_DATA in
@@ -663,8 +698,357 @@ data_dir_now is elsewhere, and launch.log follows data_dir_now
 `data_dir` in `<app>/data-folder.cfg` (moving only GBA DS's own folders).
 Not tried on the device yet.
 
+## One display: phones and the Surface Duo (issue #48, Nov 14, 2026)
+
+A player's Surface Duo (reported through the owner, who has no Duo to
+try it on): its two screens are one Android display
+(2784x1800 spanned, an 84-pixel hinge between two 1350x1800 screens;
+Duo 2: 2754 = 1344 + 66 + 1344). Two problems: the activity was locked
+to landscape (manifest `screenOrientation="landscape"` and SDL's
+`LandscapeLeft` hint), which on a Duo takes a spanned app back to one
+screen (Microsoft: by design for orientation-locked apps) and holds it
+one way round only (upside down with the controller's cable on the left).
+
+- The manifest no longer locks the orientation. GbaDsActivity sets it
+  itself (`orientationWanted`, before super.onCreate, and again from SDL's
+  `setOrientationBis`, overridden): landscape when there's another display
+  (RG DS, Thor, RP Duo: unchanged), else SCREEN_ORIENTATION_FULL_USER (any
+  way round, the player's rotation lock kept).
+- ui.c layout_screens, one window: `android_hinge_gap` (android.c, by
+  `ro.product.model` "Surface Duo" / "Surface Duo 2" and the window's long
+  side 2784 / 2754, i.e. spanned) leaves the hinge's pixels out between
+  the two screens; with a hinge, auto is span-v when held tall (screens
+  above each other, as a DS) and span-h when held wide. Without one, as
+  before (span-h from 1.8:1, span-v from 1:1.2, else single). The log
+  says `screens: one window, WxH LAYOUT gap N`.
+- tools/androidtest: `STUB_SECOND=none`, `STUB_HINGE` / `STUB_HINGE_LONG`;
+  GBADS_WINDOW now sizes the window there (SDL's offscreen driver made a
+  full-screen one 1024x768 whatever it said).
+- Checked on the RG DS Plus (GammaOS, Nov 14): unchanged, still landscape.
+- Not tried on a Duo yet: the questions are with the player on the issue.
+  The owner's call (Nov 14): it ships with the next release whether or not
+  the player has answered by then, and is iterated on from their report.
+  The player's first answer (Nov 15, on the v1.5.3-dev build): it turns
+  the right way round now (they also have a MacroDroid rule forcing a
+  rotation, so not certain which did it), but it still opens on one
+  screen when the app is set to span. Fixed on branch `issue-48`, merged
+  into `dev` Nov 15 (below); not yet tried on a Duo.
+  Held wide (two tall screens side by side), the game list's top bar is
+  cut off at 1350 wide.
+
+### Opening spanned (branch `issue-48`, merged into `dev` Nov 15, 2026)
+
+The app icon starts LauncherActivity (translucent, excludeFromRecents),
+which the Duo spans when the player has set the app to span; it then
+started GbaDsActivity in a task of its own (taskAffinity `...gbads.game`,
+singleTask: needed with two displays, where GammaOS put the launcher's
+task on either display), and the Duo opens a new task on one screen.
+
+- `GbaDsHereActivity` (a subclass of GbaDsActivity, nothing else
+  different) has the app's usual task affinity and singleTop. LauncherActivity
+  starts it, in its own task and without launch options, when there's no
+  display besides the main one and the launcher is its task's root (the
+  icon, or a frontend that asked for a new task; in a frontend's own task
+  the old path is kept, so the game doesn't become part of the frontend's
+  task). It takes the task back into Recents (`AppTask.setExcludeFromRecents(false)`,
+  as the launcher at its root left it out).
+- `GbaDsActivity.running`: a game already running gets a new request in
+  its own task (the Here one: NEW_TASK | CLEAR_TOP | SINGLE_TOP, so
+  onNewIntent), never a second activity beside it.
+- Two displays: unchanged (GbaDsActivity in its own task on display 0).
+- launch.log says "one display: starting the game in the launcher's task".
+
+## Save states shared with RetroArch (issues #39, #111)
+
+**Done on `android` (Nov 27, 2026, issue #111):** the Save States and
+RetroArch's State Folder rows are in Android's Settings (library.c
+`settings_rows`, after Folders, side by side as on Linux; the states_*
+functions are shared now). The folder row opens GBA DS's own picker
+(`folderpick.c`, not Android's: it works with the D-pad, counts `.state`
+files and keeps Automatic), which needs All files access (checked first:
+opendir of `/storage/emulated/0`, else the All files access message). A
+chosen folder under `Android/data/` or one GBA DS can't read and write is
+refused with a message pointing to RetroArch's Settings > Directory > Save
+States. `retroarch_state_dir` (paths.c) on Android: retroarch.cfg in the
+`Android/data/com.retroarch*` folders or `RetroArch/retroarch.cfg` (mostly
+unreadable on 11+), else `<storage>/RetroArch/states/mGBA` when
+`RetroArch/states` exists. No SAF: paths only, as GBA DS's other folders.
+Still to check on a device: the picker with touch and the D-pad on the
+Thor, the RG DS Plus (GammaOS) and a phone; a save in GBA DS loaded in
+RetroArch and back.
+
+The plan from Nov 16, kept for the reasons:
+
+Done for Linux on the branch `retroarch-states` (going into `dev`): the
+pause menu's slots 0-9 and the resume point can be RetroArch's own
+`<game>.state`, `.state1`-`.state9` and `.state.auto` (RetroArch's format,
+compressed, with a `<state>.png` thumbnail), and loading takes RetroArch's
+files (emu.c, shared: already works on Android for any file it can read).
+What's Linux-only: `retroarch_state_dir` (paths.c) looks for retroarch.cfg
+on ROCKNIX / BananaOS / ~/.config, and the Settings rows (Save States,
+RetroArch's Folder with the SDL picker `folderpick.c`) are in library.c's
+Linux branch. See wiki/Playing.md, "Save states shared with RetroArch".
+
+**The owner's plan for Android** (agreed Nov 16): look for RetroArch's
+folders; where its states can be reached, use them (asking through Android's
+folder picker when needed, Android 11 and 12 included); where they can't
+(Android 13 and later, states under `Android/data`), say so plainly and
+point to the fix in RetroArch.
+
+Facts (RetroArch's frontend/drivers/platform_unix.c, checked Nov 16):
+
+- RetroArch on Android keeps its states in `<storage>/RetroArch/states`
+  (by core: `.../states/mGBA`, sort_savestates_enable on by default) when
+  it can write to shared storage (the website / F-Droid builds, with All
+  files access), else in its own `Android/data/com.retroarch.../files/states`
+  (likely the Play Store build), else its private data folder. Its config:
+  `Android/data/com.retroarch.../files/retroarch.cfg` (savestate_directory
+  says which, unless the player changed it).
+- `<storage>/RetroArch/...` is readable with GBA DS's All files access, or
+  can be granted through ACTION_OPEN_DOCUMENT_TREE (as Settings > Folders >
+  Choose GBA DS folder does, issue #34).
+- `Android/data/<other app>`: not readable on Android 11+, All files access
+  or not. Android 11-12: ACTION_OPEN_DOCUMENT_TREE with EXTRA_INITIAL_URI
+  set to `content://com.android.externalstorage.documents/document/primary%3AAndroid%2Fdata%2Fcom.retroarch...`
+  lets the player grant that folder (file managers used this; keep it with
+  takePersistableUriPermission). Android 13+: the picker refuses folders
+  under Android/data; no prompt grants it (only Shizuku or root: not to
+  build on). Then: tell the player to set RetroArch's Settings > Directory >
+  Save States to a shared folder (such as `/storage/emulated/0/RetroArch/states`)
+  and choose that folder in GBA DS.
+- A granted tree is a content URI, not a path: the states would go through
+  SAF (read / write by document URI) or a copy, not fopen; game_paths'
+  slot paths and emu.c's file functions take paths today.
+
+To check on a device first: which RetroArch build the owner's GammaOS /
+players use and where it writes; whether the Play Store build can write a
+shared folder at all; what the picker does on the device's Android version
+(the RG DS Plus on GammaOS, and a phone on 13+).
+
+Pieces: retroarch.cfg's whereabouts and the state folder (paths.c, under
+`#ifdef __ANDROID__`), Settings rows on Android (Folders, or a row of its
+own, with the system picker instead of folderpick.c), SAF access if the
+folder is a granted tree, the Android-13 message. The quick state stays
+GBA DS's; RetroAchievements progress isn't shared (owner, Nov 14).
+
 ## For the next release
 
 Player-facing Android changes since the last release, for the main session
 to move into CHANGELOG.md and the release notes (see CLAUDE.md, "More than
 one session"). Empty after each release.
+
+(Empty: the v1.7.1 lines for issues #87, #124 and #36 moved into CHANGELOG.md on Dec 2, 2026. The session notes below stay.)
+
+Notes for sessions (issue #87): the S22 Flip's keypad comes through SDL as keys (D-pad: arrows; OK: Return; 0-9: SDL_SCANCODE_0..9; `*` and `#` are SDL_SCANCODE_UNKNOWN in SDL 2.30's Android table, so they can't be used). ui.c `keyMap` / `ui_load_keys` (keys.txt, `name = scancode`, a controller mapping's names) counts each key as that controller button before the A / B swap; a key set there no longer gives its built-in button (`builtin_key`). Input scripts: `KEY:n` holds scancode n, `KEY:-` lets go. Displays under 240x160 are left out by `LauncherActivity.bigEnough` (both activities' display loops). The APK's ABIs: `scripts/build-android.sh` builds libmgba per ABI (`GBADS_ANDROID_ABIS` to build fewer), CMakeLists.txt sets the CPU flags per `ANDROID_ABI`. The player's own 1.6.1 build was an AI-made fork for ARMv7; their log showed about 5 ms of emulation per frame on the S22's Cortex-A53 at 1.2 GHz.
+
+Issue #124 (notes for sessions): `chooseSecondDisplay` scores external +4 (hidden `Display.getType()` by reflection, 2 = external; else Android 12+'s public `DeviceProductInfo.getConnectionToSinkType()`, 2 direct / 3 transitive), FLAG_PRESENTATION +2, STATE_ON +1; gba-ds.cfg's `second_display` (id or a part of the name, read from `LauncherActivity.dataDir`) wins when it matches. launch.log's display lines now carry `type` and `connection`. The Odin 2 lists display 4 "Built-in Screen" (INTERNAL, presentation, no panel) before display 9 "DP Screen" (EXTERNAL, the add-on), which the old scoring tied and took first. The hot-plug check (#90) uses the same chooser, so a better display arriving restarts onto it. Tried by the reporter on the Odin 2 (Android 13, 1.7.1-dev, Nov 30, 2026): the second screen on display 9, 59.7 fps. launch.log there: display 4 `type internal connection 0`, display 9 `type external connection 0 (external)`, so the hidden `getType()` is what works on that device; `getConnectionToSinkType()` said nothing for either. If a later Android blocks the reflection, `second_display` is the way left. Trade-off: a device with a built-in second screen (Thor, RP Duo) with a TV plugged in now sends the second screen to the TV; `second_display` sets it back.
+
+Issue #65 (second screen on a USB-C display): its line is in CHANGELOG.md's v1.6.1.1 Changes. Notes for sessions: `openSecondScreen` logs every display to launch.log and picks the display with FLAG_PRESENTATION, then one that is STATE_ON, then the first that isn't the activity's. Displays were read once at start; a display added or taken away later is picked up since issue #90 (a restart with the new layout: see "Notes for sessions: second display hot-plug" below; its line is in CHANGELOG.md's v1.6.2 Fixes).
+
+## Rotation, and Performance (issue #60, Nov 2026; in v1.5.5)
+
+### Notes for sessions: Rotation (issue #60, `android`)
+
+- The choice is `rotation.cfg` (one word: auto / portrait / landscape) in the
+  app's own storage (`GBADS_APP_FILES`, like `data-folder.cfg`), so Java can
+  read it in `onCreate` before the window exists (`GbaDsActivity.rotationMode`,
+  used by `orientationWanted`: SENSOR_PORTRAIT / SENSOR_LANDSCAPE / FULL_USER).
+  `android_rotation_set` (android.c) writes it and calls `applyRotation`, which
+  re-applies the orientation at once. The row is `ROW_ROTATION` in library.c,
+  after RetroAchievements, only when `android_one_display()`.
+- Not tried on a device yet. On a Surface Duo, locking landscape may take a
+  spanned app back to one screen (issue #48 saw that with a hard landscape
+  lock); Auto stays the default for that reason.
+- Desktop kit: `STUB_SECOND=none` shows the row; `stubs_extra.c` keeps the
+  mode in memory.
+
+- **Performance setting on Android.** Settings > Speed and sound > Performance:
+  **Let the System Decide** (the default) or **Set to Max**, the same setting
+  as on ROCKNIX. Android doesn't let an app set the processor's speed, so Max
+  asks for it: it keeps the processor at a high clock while GBA DS runs, for
+  a smoother game and steadier sound, at the cost of a warmer device and a
+  shorter battery. Try it if games stutter. (The system can still hold it back
+  if the device gets hot.)
+
+### Notes for sessions: Performance (`android`)
+
+- Reuses the shared `performance` setting (`perfMax`, config.c; its row shows
+  on the Speed and sound page where `clocks_available()` is true). clocks.h
+  declares the two functions for Android and android.c implements them:
+  `clocks_set(true)` gives the ADPF hint session a target of 30% of the usual
+  one (`hintBaseNs`, 50% of a frame: about 2.5 ms against the 11 ms of work a
+  frame takes), through `APerformanceHint_updateTargetWorkDuration` (looked
+  up at run time like the rest), so the system, which clocks the CPU so the
+  work takes about the target (see the 65% / 50% notes above), keeps it high.
+  Set before the session exists (the setting is read at start), it applies
+  when `android_perf_init` creates it. Android 13+ only, like the hint.
+- Not tried on a device: whether Max measurably cuts slow frames on the RG
+  DS Plus (compare the log's "slow frames" lines with it on and off; the log
+  says "performance: set to max (the hint's target is N us)"). Considered and
+  left out: `Window.setSustainedPerformanceMode`, which holds clocks steady
+  for heat rather than raising them; `pin_cores` (no difference, see above).
+- Desktop kit: `stubs_gpu.c` has stand-ins that log the change.
+
+### Notes for sessions: second display hot-plug (issue #90, `android`)
+
+- The simpler of the issue's two options: restart, not a live switch (`ui.c`
+  decides `nViews` and the layout at init; switching while a game runs would
+  be shared code and touch ROCKNIX and the regression cases).
+- `GbaDsActivity.watchDisplays` registers a `DisplayListener`; events are
+  debounced 1 s (`checkDisplays`). It restarts when `hasSecondDisplay()` differs
+  from what it was at start, or the second display's id or size changed. Not
+  while the app is in the background (Android blocks starting an activity from
+  there; `onStart` looks again). The restart is the "asked for another game"
+  path (`switchTo`, `LauncherActivity` choosing `GbaDsActivity` or
+  `GbaDsHereActivity` again from the displays, which also re-picks the
+  orientation).
+- Keeping the place: Java calls `nativeRelayout()` (android.c: `android_relayout_save`
+  makes game.c `auto_save` save even with `save_on_quit` off) and, when the
+  game was started with a ROM, writes `relayout.flag` in the app's own
+  storage; the next start's `android_relayout_resume` reads and removes it, so
+  game.c loads the auto state even with `auto_load` off. Started from the game
+  list (no ROM), the player comes back to the list; a game played from it is
+  saved.
+- Shared-file change (game.c, two `#ifdef __ANDROID__` lines): ROCKNIX is
+  unchanged (the host and ROCKNIX paths compile as before).
+- Not tried on a device. To check: start a game with nothing connected, plug
+  the screen in, and after about a second the game restarts and the map or
+  logo is on it, where you were. `launch.log` has "displays changed (one -> two)".
+  Unplugging goes back to one screen the same way.
+
+## A local RetroAchievements proxy sets the server (broadcast receiver, PR #115)
+
+`RetroAchievementsHostOverrideReceiver` (exported, in the manifest) takes
+`<applicationId>.action.SET_RETROACHIEVEMENTS_HOST_OVERRIDE` (string extra
+`host`) and `...CLEAR_RETROACHIEVEMENTS_HOST_OVERRIDE`. It's for a proxy app
+such as RAOfflineProxy (github.com/misantronic/RAOfflineProxy).
+
+- **Only with the player's yes.** Any app can listen on 127.0.0.1, so an
+  unguarded SET would let any installed app collect the RetroAchievements
+  password or token. Settings > System > RAOfflineProxy (library.c
+  `proxy_*`, ra.c `ra_proxy_allow`) makes `<getFilesDir()>/ra-host-allow`,
+  asking once more before it does. The row sits beside RetroAchievements
+  (library.c `row_second`) and is shown only while RAOfflineProxy
+  (package `com.raofflineproxy`) is installed, or while it's allowed, so it
+  can always be turned off (`android_package_installed` ->
+  `GbaDsActivity.isPackageInstalled`; the package is in the manifest's
+  `<queries>` for Android 11+). Android can't say which app sent a SET, so
+  the row's note says another app could ask while it's allowed. SET is refused without it, and ra.c
+  ignores an override without it too. Turning the row off (Allowed or In Use)
+  removes both files. CLEAR always works.
+- `RetroAchievementsHostOverride.normalize` accepts only plain http to
+  127.0.0.1 or localhost with a port (no user info, query, fragment or path
+  other than `/dorequest.php`). [::1] isn't accepted: the network security
+  config allows cleartext only to 127.0.0.1 and localhost. A refused SET leaves
+  the old value and sets RESULT_CANCELED on an ordered broadcast. The log says
+  why ("not allowed in Settings" or "not http to 127.0.0.1 or localhost
+  with a port").
+- The value goes to `<getFilesDir()>/ra-host-override` (app-private, written
+  whole or not at all). Native code reads it through GBADS_APP_FILES (ra.c
+  `ra_host()`) at each game start (`ra_game_start`) and sign-in
+  (`ra_sign_in`), and it wins over `ra_host`.
+- While it's in use, `ra_start_mode`, `ra_set_hardcore` and the pause menu
+  keep hardcore off without touching `ra_hardcore` in prefs.cfg.
+- Tried on the desktop: the receiver and the file logic against stand-in
+  Android classes; the Settings row and the override with
+  `tools/androidtest` and `tools/ra_mock.py`. To try on a device:
+  `adb shell am broadcast -a io.github.kyannon.gbads.action.SET_RETROACHIEVEMENTS_HOST_OVERRIDE -n io.github.kyannon.gbads/.RetroAchievementsHostOverrideReceiver --es host http://127.0.0.1:8080`.
+
+## Diagnostic trace (issue #36, GammaOS performance; branch `issue-36-gammaos-trace`)
+
+A test build that logs far more than the usual log, to find where the RG DS
+Plus on GammaOS loses time: the start (long black screens), choosing a game,
+leaving, and heavy games (the pinball games). Not player-facing: no changelog
+line. On Android it follows the build (the owner's choice, Dec 1, 2026): a
+`-dev` version (test APKs, `dev`'s builds) has it on, off when a file
+`GBA DS/trace-off` exists; a release has it off, on when a file
+`GBA DS/trace-on` exists (for a player's bug hunt). Java (`Trace.java`, the
+package's versionName) and native (`trace.c`, `GBADS_VERSION`) decide alike.
+On other systems `GBADS_TRACE=1` (which also overrides the files).
+
+**Where it goes (all in the GBA DS folder):**
+
+- `gba-ds.log`: the native side. Every trace line starts `[+12345.6]`, the
+  milliseconds since the process started (`trace.c`, from `/proc/self/stat`,
+  CLOCK_BOOTTIME).
+- `launch.log`: the Java side, the same `[+ms]` clock (`Trace.java`), so the
+  two files line up. Now 512 KB before it rolls to `launch.log.old`.
+- `logcat.log` (and `logcat.prev.log`, the run before): the app's own logcat
+  (what the system says about the process: BufferQueue, Choreographer frame
+  skips, GC, EGL), copied by a `logcat --pid` child, 8 MB at most. No adb
+  needed.
+
+**What the Java side logs** (`Trace.java`, hooks in `LauncherActivity`,
+`GbaDsActivity`, `SecondScreen`): why the *previous* process ended
+(`getHistoricalProcessExitReasons`, Android 11+: crash, low memory, killed,
+normal exit, and when; the gap between the last log line and that time is
+the shutdown tail); device, memory, power, standby bucket, displays and their
+refresh modes; every lifecycle step with its time (`onCreate`, how long
+`SDLActivity.onCreate` took, `Presentation.show`, surface created / changed /
+destroyed, `onPause` / `onStop` / `onDestroy`, `finish()` with who called it,
+`System.exit`, the VM's exit hooks); `onTrimMemory` / `onLowMemory`; thermal
+status changes; a watchdog (UI thread not answering within 100 ms, memory
+every 2 s then 5 s).
+
+**What the native side logs** (`trace.c`):
+
+- Phase lines with durations: `main:` (settings, frontend check, `ui_init`
+  and its steps), `library:` (scan, first list frame, waiting for logo
+  extraction after choosing a game), `game load:` (patch plan, `emu_open`,
+  achievements, cheats, second-screen set-up with the live-view copies,
+  textures, logo, resume state, rewind buffer, audio), `game:` first frame /
+  frame 60 / 300 / 1800 since loading began, `game exit:` (each step of
+  leaving: keeper, frame-buffer worker, resume state, audio, map thread, live
+  view, battery save flush) and `exit:` / `ui_shutdown:`.
+- `sdl:` events: quit, background / foreground, low memory, every window event.
+- **A sampler thread** (`gbads-trace`, nice 10): `sys:` once a second (every
+  250 ms in the first 30 s and for 15 s after each phase change): each core's
+  busy %, clock (if readable), runnable threads, context switches, load,
+  this process's CPU, memory available / RSS, I/O KB/s, pressure (PSI),
+  temperatures, battery; `threads:` the app's threads over 2% (or in
+  uninterruptible I/O wait, with the kernel function it waits in); `devfreq:`
+  GPU / bus clocks where readable. At start `readable:` says which of those
+  sources the app may read on this device (GammaOS may hide some).
+- **Stats** (`TRACE_ADD`), once a second as `stats[group]: name avg/min/max xN`:
+  - `loop`: `interval` (top to top, should be 16.7), `over20ms` / `over33ms`
+    (count = x), `work`, `input`, `emu`, `emu_sound`, `map_etc`, `draw`
+    (split into `tex_upload`, `draw_calls`, `present_call`), `present_top` /
+    `present_bottom` (the swaps), `wait_ahead`, `sleep`, `fps`.
+  - `audio.queue_ms`: the sound queue (min near 0 = underruns coming).
+  - `emu`: `run_frame` (the game's frame incl. the live view's work),
+    `ahead_lag` (asked for -> the worker started: scheduling delay),
+    `ahead_run`, `ahead_wait`.
+  - `pinball` (Pok&eacute;mon Pinball and Sonic Pinball Party's tall view):
+    per frame, `first_main` / `first_wait` (the copies' first frame, on this
+    thread and waited for), `hide_hud`, `state_save`, `game_frame`,
+    `second_wait` (waiting for the copies after the game's frame: how much
+    slower they are), `state_load`, `copy_blind_frame`, `copy_rerun`,
+    `copyN.lag|run|cpu` (per copy worker, first and second frame together:
+    asked -> started, wall time, CPU time: run >> cpu means the copy was kept
+    off the CPU),
+    `copies_running` / `copies_idle` (counts).
+  - `mapcap` (capture ms, frames, called off), `logo.extract_ms`.
+- `memory setup:` at start and at the first game: the kernel's swap settings
+  (`/proc/sys/vm`, `/proc/swaps`, zram0), lmkd's properties, `RLIMIT_MEMLOCK`,
+  and this process's memory cgroup, its parent and the root (limits, soft
+  limit, swappiness, usage). (Pinning memory with `mlock` was tried and taken
+  out: GammaOS allows an app 64 KB.) `rom:` lines say when a core's ROM was
+  copied to be written (emu.c `rom_small`: the ROM's power-of-two size, not
+  mGBA's 32 MB buffer filled to the end). A second
+  `memory (WHY): unnamed anonymous regions by size` line splits the unnamed
+  anonymous memory by region size, with the five holding the most.
+- `memory (WHY):` at a game's start and every 10 s (`trace_memory`,
+  `/proc/self/smaps` summed): resident (anonymous, files, own share) and
+  swapped MB, then the biggest pieces by resident+swapped (a file by its base
+  name: the ROM, `libmain.so`, the GPU's `mali0`; `[anon:scudo]` the C heap,
+  `[anon:dalvik]` Java's, `[thread stacks]`). Added after GammaOS's logs showed
+  more of GBA DS in swap than in memory, with the freezes coming as the system
+  pushed more out.
+- Reading it: a frame that is slow with `cpu` ~ `run` is work; `run` >> `cpu`
+  or a big `lag` is a thread kept off the CPU (look at `runnable`, the core
+  busy %, and the clocks in `sys:`); `IN I/O WAIT` on the game thread is
+  storage; `present_*` large is the display / compositor.
+- Cost: the sampler reads `/proc` and `/sys` files (a few hundred microseconds
+  a second, at nice 10), the stats take one uncontended mutex a few dozen
+  times a frame, the logcat copy is a separate process. Compare a heavy game
+  with `GBA DS/trace-off` present (a release: without `trace-on`) if the trace itself is suspected.

@@ -1,15 +1,18 @@
 # GBA DS: notes for Claude sessions
 
 GBA DS is a GBA emulator (libmgba) for dual-screen handhelds, built for the
-**Anbernic RG DS Plus on ROCKNIX** (two 1024x768 screens, the bottom one a
-touchscreen; the RG DS has two 640x480 ones). The game runs on one screen; the other shows the game's own
+**Anbernic RG DS Plus** (two 1024x768 screens, the bottom one a
+touchscreen; the RG DS has two 640x480 ones). **The primary test
+environment is the RG DS Plus on BananaOS**; ROCKNIX and Android (GammaOS)
+on the same device are tested only now and then. The game runs on one screen; the other shows the game's own
 map (captured from a hidden second copy of the game) or the game's logo.
 User docs live in `wiki/` (published to the GitHub wiki by
 `.github/workflows/wiki.yml` when `main` moves, i.e. at release time; edit
 the pages there for user-visible changes, never the wiki directly); the
 README is the overview and build guide; CHANGELOG.md the history.
 
-The owner (kyannon) tests every build on real hardware and reports back
+The owner (kyannon) tests every build on real hardware (the RG DS Plus on
+BananaOS) and reports back
 with photos and screenshots; nothing ships untested on the device.
 
 ## Philosophy
@@ -48,14 +51,32 @@ it lives here:
   release notes in plain words. A cut-off status screen that's written
   down is fine; one left for players to find isn't.
 - **Keep changes small enough to test.** Every change ends with a test
-  build and a short note of what to check on the device; if that note
+  build (for a widescreen patch alone, the patch itself: see Conventions)
+  and a short note of what to check on the device; if that note
   would be long, the change is probably too big for one step.
 
 ## Conventions
 
-- **Branches:** ROCKNIX and shared work goes to `dev`; Android work to
-  `android`; a new game to its own `game/<slug>` branch (see "More than one
-  session" below). `main` only moves at
+- **Branches: all work is done on a branch of its own and merged into `dev`
+  only when it is complete** (the owner's rule, Nov 18, 2026), whether it is
+  game-specific or not: a new game or work on one on `game/<slug>` (see "More
+  than one session" below); ROCKNIX and shared work, an issue's fix, a docs or
+  tooling change, Android work, a test build's preparation on a topic branch
+  named for it (`issue-61`, `issue-124`, `menu-brightness`,
+  `release/v1.5.6-final-dev-build`), cut from the latest `dev` and pushed.
+  There is no standing `android` branch any more (its last merge was Nov 27,
+  2026): Android work goes on an issue's or topic branch like any other.
+  Complete means:
+  built and tried, its own cases (and any shared code's) passing, its
+  changelog line and docs ready (the main session writes them; a game branch
+  keeps them under "For the merge"). Then `dev` is merged into the branch,
+  the cases run, and the branch is merged into `dev` in one step. Nothing is
+  committed on `dev` itself except those merges: not "just a small fix". The
+  two exceptions (the owner's decision, Nov 19, 2026) are the release process's
+  own commits, made directly on `dev`: the release commit ("Release vX.Y.Z")
+  and the bump to the next `-dev` after it. Never leave `dev` half-done: it has to build and be
+  releasable at every commit. A branch is not kept going after its merge (the
+  owner deletes it). `main` only moves at
   release time, fast-forwarded to the release commit. The owner creates
   GitHub releases and tags by hand (sessions get HTTP 403 on releases and
   can't push tags).
@@ -76,18 +97,42 @@ it lives here:
   longer matches. Add the Co-Authored-By / Claude-Session trailers the
   session asks for. Commits before Oct 16, 2026 were made as kyannon alone
   and stay that way (never rewrite pushed history).
-- **VERSION** holds `X.Y.Z-dev` (or `X.Y-dev`) on `dev`; CHANGELOG.md has a
+- **VERSION** holds `X.Y.Z-dev` (or `X.Y-dev`) on `dev`; a release may also
+  be `X.Y.Z.W` (update.c compares up to four numbers from v1.5.2 on; v1.5.1
+  and earlier read three, so they'd never be offered a four-number release:
+  the v1.5.1 hotfix was named v1.5.2 for that reason). CHANGELOG.md has a
   `## vX.Y.Z (not yet released)` section on top. Add a line there for every
   user-visible change, written for players (not implementation notes).
-- **Release:** merge `android` into `dev` if it has anything new. Set
-  VERSION to `X.Y.Z` and date the changelog section, commit
-  "Release vX.Y.Z", push `dev`, push that commit to `main`. Two files:
+- **Release:** check that every branch the owner means for this release
+  (Android work included) is merged into `dev`, and that `docs/ANDROID.md`'s
+  "For the next release" list is in the changelog. Set
+  VERSION to `X.Y.Z` (and `3ds/VERSION` to the 3DS build's own number without
+  `-dev`, `A.B.C`: it keeps its own numbering, the owner's rule, Dec 3, 2026)
+  and date the changelog section, commit
+  "Release vX.Y.Z", push `dev`, push that commit to `main`. Seven files:
   - the Linux zip, `gba-ds-vX.Y.Z-linux-aarch64.zip` (ROCKNIX and BananaOS),
     built from a fresh clone of the release commit (`scripts/build-rocknix.sh`);
   - the APK, `gba-ds-vX.Y.Z-android.apk`: the artifact of the Android
     workflow run for the release commit on `dev` (built and signed with the
     release key by CI; the owner downloads it from the run page, the zip
     holds the APK). Check that run shows no "debug-signed" warning.
+  - the libretro core (PR #120; the owner's decision, Dec 1, 2026: a download
+    of its own per platform; players' page `wiki/RetroArch-core.md`), three
+    zips made by `scripts/package-libretro.sh` (the core, `dist/libretro/README.txt`,
+    and for ROCKNIX `dist/libretro/add-gba-ds-core.sh`):
+    `gba_ds_libretro-vX.Y.Z-linux-aarch64.zip` and `-linux-x86_64.zip`, built
+    from the same fresh clone as the Linux zip (`package-libretro.sh
+    linux-aarch64` / `linux-x86_64`; the x86_64 core needs the glibc of the
+    machine it's built on, 2.38 in a session: the wiki page says so), and
+    `-android-arm64.zip`, the Android run's second artifact (the owner
+    downloads it with the APK; its SHA-256s are the run's "Android core"
+    annotations).
+  - the New Nintendo 3DS build, `gba-ds-3ds-vA.B.C.3dsx` (Homebrew Launcher)
+    and `gba-ds-3ds-vA.B.C.cia` (HOME Menu): the artifact of the 3DS workflow
+    run for the release commit (`.github/workflows/3ds.yml`, `make -C 3ds cia`
+    in the devkitARM image; it runs when `VERSION` or `3ds/` changes, or
+    dispatch it); their SHA-256s are the run's "3DS SHA-256" annotations.
+    Players' page `wiki/Install-on-Nintendo-3DS.md`; rule HW-18.
   Cocoon's player entry (`android/cocoon/gba-ds-player.json`, for its
   Daijisho-format Game Boy Advance platform file, inssekt/CocoonFE
   platforms/GameBoyAdvance.json) is no longer a release file: it went to
@@ -95,30 +140,105 @@ it lives here:
   gamenative, Oct 28, 2026). Keep its launch arguments in step with
   LauncherActivity; if they change, Cocoon needs a new pull request.
   Write release notes (What's new / Fixes / Install / upgrade, for both
-  platforms, with the SHA-256 of both files; the APK's is the run's "APK
+  platforms, the RetroArch core and the 3DS, with the SHA-256 of every file; the APK's is the run's "APK
   SHA-256" annotation, readable from the run page or the public API:
   check-runs/<job id>/annotations) and send them with the zip.
-  Then bump `dev` to the next `-dev` version with an empty changelog
-  section, but only once the release commit's regression run (the full
-  suite, on `dev`) has finished: a push to `dev` cancels the run still
-  going there (regress.yml's concurrency), as happened to v1.4.11's and
-  v1.4.12's. If it was cancelled, run it on `main` by hand ("Run
-  workflow", full).
-- Test builds for the device: `dist/gba-ds-vX.Y.Z-dev-linux-aarch64.zip`,
-  sent to the owner after each change; Android test APKs are the artifacts
-  of the workflow runs on `android` / `dev` (link the run).
+  Then bump `dev` to the next `-dev` version (`3ds/VERSION` too) with an empty changelog
+  section. (Both are direct commits on `dev`: see Branches.)
+  **The full regression suite runs once per release, when the owner asks to
+  cut it,** and nowhere else (see "Regression tests" below). Dispatch it on
+  `dev` ("Run workflow", full) on the last commit before the release commit:
+  after the release's branches are merged and the changelog and docs are done. Wait
+  for it to finish green before pushing the release commit: a push to `dev`
+  cancels the run still going there (regress.yml's concurrency), as
+  happened to v1.4.11's and v1.4.12's. The release commit changes only
+  VERSION (and `3ds/VERSION`) and the changelog's date line (check it with `git show --stat`),
+  so it needs no regression run of its own and CI starts none (only the Android
+  and 3DS builds, which make the release's files). If anything else has to
+  change after the full run, run the full suite again on the new last
+  commit.
+- Test builds for the device, sent to the owner after each change (not
+  after a game branch's merge into `dev`: see "New games on their own
+  branches"): a build
+  of `dev` itself (the final dev build, a release's preparation) is the plain
+  `dist/gba-ds-vX.Y.Z-dev-linux-aarch64.zip`; **a build of any other branch
+  is a side build** (see "Side builds" below): a test build for an issue, a
+  topic branch or a game branch never replaces the owner's GBA DS install.
+  Android test APKs are the artifacts of the Android workflow's runs: on
+  `dev` after each push, on any other branch by dispatching it (`gh api -X
+  POST repos/kyannon/gba-ds/actions/workflows/android.yml/dispatches -f
+  ref=BRANCH`); link the run.
+- **Widescreen and other aspect-ratio patches: send the IPS, not a test
+  build** (the owner's rule, Nov 27, 2026). When the work is a game's patch
+  under `widescreen/` (with its build source in `tools/widepatches/`, rule,
+  case and fixtures) and changes nothing the app is built from (`src/`, the
+  Makefile, `scripts/`, `dist/`, `web/`: check with `git diff --stat
+  <last release> -- src Makefile scripts dist web`), the released app (v1.6.5
+  on) already applies it, so a test build adds nothing: send the `.ips` file
+  itself with its SHA-256 and the note of what to check. Say how to try it:
+  copy it into the game's patches folder (`gba-ds/patches/<the release's
+  No-Intro name>/`) and switch it on in Extras > Patches (the download is
+  only offered for a shape the player's screens match: a 16:9 patch isn't
+  offered on the RG DS Plus's 4:3 screens). If the work does change the app
+  (the marker, the margins' renderers, the Patches menu), it gets a side
+  build as usual.
+- **Final dev build** (the last test zip before a release; the owner asks
+  for it once the release's games and changes are all merged): a checklist of
+  what to confirm on the device, and a zip that carries the test save states.
+  1. **Wait for everything to be in `dev`**: every `game/*` branch and topic
+     branch the owner means for this release merged, and no session still
+     pushing (`git fetch`, then watch `origin/dev` and the recent branches
+     for a few quiet minutes; ask the owner when it isn't clear). Check an
+     open pull request's follow-up work has landed too. Then `dev` is the
+     build.
+  2. **The checklist**, in the owner's words "a checklist-based description of
+     game rules, major changes and known issues that can or should be checked
+     one last time on device", not the release changelog: for each game in the
+     release (`CHANGELOG.md`'s New games), a box for each rule's picture per
+     release/region, named by the state slot that shows it, with the game's
+     known issues listed as "expect" lines; then the interface and shared
+     changes, quick checks that older games still work, and what to send
+     back. The model: `claude/v1.5.6-checklist.md` in the project. Written
+     from `docs/games/<game>.md` and the changelog, never from memory.
+  3. **The states**: `tools/device-states.json` lists, per game and release
+     (No-Intro name, checked against `src/dumps_data.h`), slots 1 to 9 ->
+     fixture state in `gba-ds-tests/states/<game>/` and what to check. Add the
+     release's games (and any state the owner asked for during a game's
+     branch, from State Saver), a state for every rule and every region the
+     fixtures have; say in the checklist where a region has none.
+     `tools/make_device_states.py [--games a,b]` makes `build/device-states/`
+     (`<name>.slotN.state` and `TEST-STATES.txt`, stopping on a missing
+     fixture or a name that isn't a dump); `GBADS_DEVICE_STATES=build/device-states GBADS_LANG_ASK=1
+     GBADS_WEB_WORK=<scratch>/wasm scripts/build-rocknix.sh` puts them in the
+     zip's `states/` folder (dev versions only); `GBADS_LANG_ASK=1` makes it
+     ask the language on a first install, as the release will (GEN-18: the
+     owner's rule, Nov 25, 2026, is that only builds a main session makes for
+     a release ask; other test builds don't). They replace those slot
+     files on the owner's install; say so, and that a state shows only when
+     the ROM file is named as the game is.
+  4. **Tests**: as for any test build, the cases the changes can affect
+     (`tools/regress.py --changed BASE`, BASE the commit of the last build
+     the owner tested; when shared code changed it picks every game, so run
+     the new games' own cases locally and let GitHub run the rest) and the
+     new games' cases; load one baked state in the app headless and look at
+     the second screen. The full suite is still the release's.
+  5. **Send** the zip, its SHA-256, the checklist (as a file) and a few lines:
+     the commit built, what the tests ran, what is not covered (a region
+     without states, goldens missing), and the slot files it replaces.
 
 ## More than one session
 
-The owner runs a main session (ROCKNIX work, `dev`, `main`, releases) and an
-Android session at the same time. To keep them from colliding:
+The owner runs a main session (`dev`, `main`, releases) and other sessions
+(games, issues, Android work) at the same time. To keep them from colliding:
 
-- **The main session owns `dev`, `main`, the changelog and releases.** The
-  Android session works on `android` only. When an Android milestone is
-  done and tested on the device, it merges `android` into `dev` in one step
-  (and nothing else on `dev`). Before starting new Android work, it merges
-  `dev` into `android` so it builds on current shared code.
-- **Only the main session edits CHANGELOG.md.** The Android session lists
+- **The main session owns `dev`, `main`, the changelog and releases.** Every
+  other session works on its own branch (Branches, above): an Android issue
+  on its issue's branch (`issue-124`), Android work with no issue on a topic
+  branch named for it. When the work is done and tested on the device, `dev`
+  is merged into the branch, its cases and CI run, and the branch is merged
+  into `dev` in one step (and nothing else on `dev`). A branch that waits
+  long merges `dev` in before new work so it builds on current shared code.
+- **Only the main session edits CHANGELOG.md.** An Android branch lists
   its player-facing changes under "For the next release" in
   `docs/ANDROID.md`; the main session moves them into the changelog and the
   release notes at release time, and empties that list. Android-specific
@@ -135,11 +255,11 @@ Android session at the same time. To keep them from colliding:
   (`ui.c`, `game.c`, `library.c`, `emu.c`...) affects ROCKNIX too: build
   and test the ROCKNIX side as well, and say so in the commit message.
 - **Fetch before starting and before pushing.** `git fetch` the branch
-  you're on and the other one; if the push is rejected, rebase onto (or
+  you're on and `dev`; if the push is rejected, rebase onto (or
   merge) the remote and resolve conflicts, keeping both sessions' work.
   Never force-push or drop the other session's commits.
 - One session at a time on a given task; when the owner switches sessions,
-  read the other session's latest commits on `dev` / `android` first.
+  read the other session's latest commits on `dev` and its branch first.
 
 ### New games on their own branches
 
@@ -152,7 +272,8 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   from the latest `dev` and pushes it (sessions can create branches; only the
   owner can delete them, after the merge). If it already exists, carry on on
   it, merging `dev` in first.
-- **Test builds are side builds:** `GBADS_SIDE=<slug>
+- **Test builds are side builds** (the general rule is "Side builds" below):
+  `GBADS_SIDE=<slug>
   GBADS_WEB_WORK=<scratch dir>/wasm scripts/build-rocknix.sh` gives
   `dist/gba-ds-vX.Y.Z-dev-<slug>-linux-aarch64.zip`. It unzips into the Ports
   folder beside the main install: its own folder (`gba-ds-<slug>/`) and its
@@ -168,16 +289,16 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   EmulationStation / BananaOS integration (the system's GBA games would
   start it). Send that zip after each change, never a plain build from the
   branch.
-- **Tests on the branch: only the game's own.** Write its rules
+- **Tests on the branch: only the work's own.** Write its rules
   (`docs/games/<slug>.md`), cases (`tests/regress/<slug>.json`), fixtures and
   goldens as usual, and run `tools/regress.py <slug>`, not the whole suite.
   Fixtures go to `gba-ds-tests`' `main` as usual (only this game's cases use
   them). Don't approve goldens of other games' or shared cases from the
   branch (that broke `dev`'s cases until the merge): if the game's change
   alters a shared picture, give it a new shot name instead. Keep to the game's profile and its own composer: a change to shared
-  code (`game.c`, `emu.c`, `mapcap.c`, `logo.c`, other games' profiles) is
+  code (`game.c`, `second.c`, `hud.c`, `twins.c`, `emu.c`, `mapcap.c`, `logo.c`, other games' profiles) is
   for `dev`. If the game really needs one, keep it small, say so in the
-  commit message, and say at the merge that the full suite has to run.
+  commit message, and say at the merge which shared-code cases have to run.
 - **Don't edit CHANGELOG.md, README.md or the wiki's game list on the
   branch** (they'd conflict with `dev`). Keep the changelog line and the
   wiki's section for the game ready in the game's rules file under a
@@ -187,38 +308,122 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   one step. In that same merge, the changelog line goes under the open
   version, the game into `wiki/Supported-games.md` (table and section) and
   the README's count, and the "For the merge" heading comes out of the rules
-  file. Then run the full suite on `dev` (the only full run for the game's
-  work), build a normal test zip from `dev` and send it. Tell the owner the
-  branch can be deleted.
+  file. Then run only the cases the merge needs (the game's own, plus the
+  cases of any shared code the branch changed: `tools/regress.py --changed`
+  against the merge's first parent), never the full suite (that runs once,
+  at release). Don't build a test zip from `dev` after the merge (the
+  owner's rule, Dec 3, 2026): the game was already tried on the device in
+  its side build, and `dev` as a whole is tried in the final dev build and
+  at release. Tell the owner the branch can be deleted, and that the side
+  build can be removed.
+
+### Side builds: every build of a branch other than `dev`
+
+The owner's rule (Nov 21, 2026): **a test build made to address a specific
+issue, or any build based on a branch other than `dev`, is a side build**: its
+ZIP installs alongside GBA DS itself, in the same fashion as an individual
+game's branch (above), and is never a plain build. Only `dev` (the final dev
+build, the release) gives the plain `gba-ds-vX.Y.Z-dev-linux-aarch64.zip` /
+release zip, which replaces the main install.
+
+- **Command:** `GBADS_SIDE=<slug> GBADS_WEB_WORK=<scratch dir>/wasm
+  scripts/build-rocknix.sh`, output `dist/gba-ds-vX.Y.Z-dev-<slug>-linux-aarch64.zip`.
+  `<slug>` is the branch's name in lower-case with slashes made dashes
+  (`issue-61`, `menu-brightness`, `release-v1-5-6-final-dev-build`), or
+  `game/<slug>`'s own slug. A game branch: as above (the game's name and its
+  releases only). **Any other branch** has no rules file, so the build keeps
+  every game in the list and names the Ports entry "GBA DS <slug> testing"
+  (`GBADS_SIDE_NAME="Menu brightness"` for a nicer name).
+- **What that gives the owner:** the folder `gba-ds-<slug>/` and its own Ports
+  entry beside the main install, with its own settings, states and logos; the
+  system's battery saves are shared with the main install. The version reads
+  `X.Y.Z-dev+<slug>`, there are no updates and no EmulationStation / BananaOS
+  integration. Say in the note that it is a side build, and that it can be
+  deleted (folder and Ports entry) once the issue or branch is merged.
+- **It doesn't ask the language on a first install** (GEN-18): only releases
+  and builds with `GBADS_LANG_ASK=1` (the final dev build) do, so leave it out.
+- **Unzipping it can't touch the main install**, so the test note doesn't need
+  "back up your settings" for it. The final dev build, built from `dev`, still
+  replaces the install (and its test states replace slot files: say so).
+- **Android** test builds are the workflow's APKs and are unchanged by this.
 
 ## Building
 
 - Desktop (for development and tests): `scripts/setup-host.sh` once (fetches
   and builds mGBA and SDL2 into `deps/`), then `make` and `make tools`.
+- `make module-check`: the second-screen module (`MODULE_SRC`) and the core
+  it runs on (`CORE_SRC`, `src/logo.c`) built with no SDL include path, linked
+  with no SDL library and run (`tools/module_check.c`), so they stay what a
+  libretro core can compile (discussion #75). CI runs it on every push that
+  touches `src/` (`.github/workflows/module.yml`, mGBA only, no SDL). A module
+  file that includes SDL, calls it, or calls back into the app (`game.c`,
+  `ui.c`) fails it. It then runs `tools/module_settings.py`: `docs/LIBRETRO.md`
+  lists the `Config` fields and emu.h `extern`s the module reads (a core's
+  options, with their defaults), and a read the list lacks, or a row nothing
+  reads, fails it.
+- `make tools` also builds `build/host/second-driver` (tools/second_driver.c,
+  no SDL): the module's reference driver, which replays a trace of the app's
+  calls into the module (`GBADS_MODULE_TRACE`) with only the module, for
+  regress.py's `"driver": true` cases and `--driver` (docs/TESTING.md);
+  `GBADS_DRIVER_SAVE_MEM=1` / `GBADS_DRIVER_SERIALIZE=1` (`=2`: padded to the
+  largest size) / `GBADS_DRIVER_LOAD_MEM=1` make it use the save and states in
+  memory as a core would; `GBADS_DRIVER_PENDING_CHECK=1` saves right after each
+  load and checks that the block is the loaded one. `docs/LIBRETRO.md` is the
+  core writer's guide.
+- The libretro core (`src/libretro.c`, discussion #75):
+  `scripts/build-libretro.sh host|aarch64|android` builds it with an mGBA of
+  its own built position-independent (`make core` again once that's there;
+  `make host`: `build/host/libretro-host`, the headless frontend that tests
+  it). `make core-check` (CI, after module-check) plays the generated Game
+  Boy ROMs through it as each kind of frontend; regress.py's CORE check plays
+  the driver cases' traces through it when the host core is built
+  (docs/TESTING.md). `docs/LIBRETRO.md` has the details.
 - Device: `scripts/build-rocknix.sh` (fetches an aarch64 toolchain, mGBA
   and SDL2 into `deps/`) produces the release zip in `dist/`.
-- Android: `scripts/build-android.sh` (needs the Android SDK/NDK, so it
+- Android: `scripts/build-android.sh` (arm64-v8a and armeabi-v7a in one APK; needs the Android SDK/NDK, so it
   runs on GitHub Actions: `.github/workflows/android.yml`, APK in the run's
   artifacts). See `docs/ANDROID.md`.
 - libmgba options live in `scripts/mgba-options.sh` (shared by all builds). It's
   a full mGBA configuration with everything optional off, not
   `LIBMGBA_ONLY` (that forces zlib off; .zip ROMs need it), and LTO off.
+- **mGBA is patched for speed** (the owner's decision, Dec 3, 2026): the eight
+  patches in `third_party/mgba-patches/` (cmyksoda's, from the 3DS port; MPL-2.0;
+  its README says what each does), applied in `series` order by `mgba_patch` in
+  `scripts/mgba-options.sh` after every build script's clone, and by module.yml.
+  They mean the same results with fewer instructions: checked by the full
+  suite and by sound, state and picture byte comparisons against stock mGBA
+  (project doc `claude/features/mgba-patches-progress.md`). `MGBA_PATCHES=0`
+  builds stock mGBA (the stamp `deps/mgba/gbads-patches.txt` says which set an
+  existing `deps/mgba` has; a changed set starts again from `MGBA_COMMIT`'s
+  files). The CI caches' keys hash the patches. A new `MGBA_COMMIT` means
+  trying the patches on it again.
 - **UI text is drawn in Jost** (OFL, `assets/fonts/`, embedded into
   `src/fonts_data.c` by `tools/embed_fonts.py`) with stb_truetype
   (`src/textfont.c`): `ui_label` (bold, centred), `ui_font_text` /
   `ui_font_wrap` (TF_BOLD or TF_BODY, any UTF-8). New text is just a string;
-  write it in normal sentence case. The pixel font (`ui_text`) is left for
-  the FPS counter and version number.
-- Generated sources: `src/fonts_data.c` (above), `src/brand_data.c` (artwork
+  write it in normal sentence case. The old pixel font (`ui_text`, capitals
+  only) is left for the FPS counter (and the version number where the quick
+  bar's pixel font lacks a character); the game list's GitHub link, version
+  number and ROM path strip (GEN-21; the path only at 1x, Jost at 2x-4x) use
+  the quick bar's Jost-like pixel font (`pixfont.h`, library.c `pix_draw`).
+- Generated sources: `src/logo_prints.h` (`tools/make_logo_prints.py`: each release's logo print
+  from the logo cases' goldens, which a logo from a ROM GBA DS doesn't know must be like to be
+  kept, GEN-24; re-run it after approving a changed logo golden: the logo case fails until then),
+  `src/fonts_data.c` (above), `src/brand_data.c` (artwork
   only: the logo, button prompts and flags; `tools/make_brand.py` needs the
   Futura Bold Italic and Gamecuben fonts, which aren't in the repo: ask the
-  owner for them), `src/logo_masks.c` (`tools/make_logo_masks.py`) and
+  owner for them), `src/logo_masks.c` (`tools/make_logo_masks.py`), `src/upscale_shaders.c`
+  (`tools/embed_shaders.py`: the Scaling filter's upscalers, mGBA's shader
+  packs in `third_party/mgba-shaders`, run by `src/upscale.c` on SDL's
+  OpenGL ES context; issue #89) and
   `src/dumps_data.h` with the rules files' Dumps rows (`tools/make_dumps.py
   --dat DAT`: every official dump of each release by CRC32, from No-Intro's
   list in libretro-database (fetched with git, see the tool), the fixtures'
   marked tested; re-run it when a Releases row changes or a game is added,
   including at a game branch's merge; a rules file's hand-written Mods row,
-  romhacks known to work, goes into the table too). At start the app logs
+  romhacks known to work, goes into the table too; it also writes
+  `dat/gba-ds-supported.dat`, No-Intro's entries for those official dumps, for
+  players' ROM managers: issue #129, the wiki's "Checking your ROMs"). At start the app logs
   `ROM: CRC32 ...` (the tested dump, another official one, a known mod, or
   modified), and bug reports' info.txt has it as `ROM dump:`
   (`profile_dump`). Romhack support (issue #17; branch `patch-support`, merged into
@@ -265,11 +470,12 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   --input-script=SCRIPT ROM`. Script lines: `TICK BUTTONS` (A, B+UP, - for
   none), `TICK SHOT:file.bmp` (both screens), `TICK TAP:x,y` (fractions of
   the whole window), `TICK SWIPE:x0,y0,x1,y1` (down, 4 moves, up: the quick
-  bar comes up with `SWIPE:0.5,0.99,0.5,0.85`; in a 1024x1536 window its
-  buttons are at y 0.923, x 0.117 save, 0.307 load, 0.5 settings, 0.693
-  bug, 0.885 close (tapped twice), with or without Controls above
-  (profile `controls`), whose tiles are around y 0.836; the pin at
-  0.957,0.880 (0.957,0.818 with Controls); a tap elsewhere puts the bar
+  bar comes up with `SWIPE:0.5,0.99,0.5,0.85`; in a 1024x1536 window the bar is
+  drawn inside the second screen's 960x640 picture (4 px to a GBA pixel;
+  `bar_pic` / `bar_u`) and its buttons are at y 0.864, x 0.142 save, 0.320
+  load, 0.5 settings, 0.678 bug, 0.857 close (tapped twice), with or without
+  Controls above (profile `controls`), whose tiles are around y 0.773; the
+  pin at 0.922,0.820 (0.922,0.758 with Controls), its SNES tile at 0.676,0.773; a tap elsewhere puts the bar
   away (pinned: opens the menu from outside the bar)), `TICK QUIT`, `TICK LOAD:file.ss` (load a state, the second screen kept). `GBADS_SCREENS=1920x1080,1240x1080` (with `GBADS_WINDOW=1920x2160`) splits the window into two screens of those sizes, stacked, as on devices whose screens differ (AYN Thor; add `--screen_ppi=367,419` for `screen_match = size`). The "Swipe up for quick menu" hint is up for the first 3 s (real time), so pass `--quick_bar_hint=0` for exact pictures (regress.py does). `GBADS_DEBUG=1` logs map captures,
   snapshot and control-scheme switches, taps.
 - `build/host/harness ROM OUTDIR SCRIPT` drives the core frame by frame:
@@ -277,7 +483,7 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   `poke ADDR LEN VAL`, `io OFFSET N` (I/O registers), `dumpram NAME`, `layershot NAME` (each BG layer and
   OBJ alone), `map NAME` (run a map capture), `logo NAME`. It writes the
   game's battery save beside the ROM (`ROM.sav`): don't run it on the fixtures'
-  ROMs in place, or delete those `.sav` files after (never commit them).
+  ROMs in place, or delete those `.sav` files after (never commit them). `HARNESS_BIOS=FILE` runs it with that GBA BIOS (the fixtures' `bios/gba_bios.bin`, issue #78), `HARNESS_SAVE=PATH` with that battery save instead (written to as the game saves; `tools/pokemon/saves.py state` uses it).
 - **Players' bug reports** (the quick bar's bug button or Extras > Submit
   a Bug Report, `bug-reports/*.zip`): `GAME-DATE-info.txt` (the player's note, typed on the keyboard that comes up after the button, if any; device, system,
   screens, settings, the second screen's state, the last 48 KB of the log
@@ -333,6 +539,12 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   tools/statesaver; route `**/jszip.min.js` to
   /opt/npm-tools/node_modules/jszip/dist/jszip.min.js, as the CDN may be
   unreachable). It has no `window.claude` there, so it uses browser storage.
+- **Rule risk** (docs/RULE-RISK.md): `tools/rule_risk.py` scores each game's rules by how
+  likely they are to break where no case looks (what the profile leans on, weighed by how
+  often each method broke before, plus coverage and the game's own record); `--methods` ranks
+  the detection methods. When a commit fixes a rule, add it to `tools/rulerisk/fix_history.py`
+  (method and failure mode) and say in its message where it was found (device, player, issue);
+  `tools/rulerisk/mine.py` lists fix-like commits not read yet.
 - **Finding a game's addresses:** `tools/romxref.py FROM.gba TO.gba ADDR...`
   maps RAM addresses between releases or engine-sharing sequels by matching
   the code that loads them (Advance Wars 2's from Advance Wars'); harness
@@ -357,17 +569,55 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   `tests/regress/<game>.json` with `tools/regress.py` (see docs/TESTING.md).
   Fixtures (ROMs as `roms/CODE.zip`, states, saves, golden screenshots) are
   in the private repo kyannon/gba-ds-tests, cloned to `../gba-ds-tests`
-  (attach it with add_repo). Run the suite before sending a build that
-  touches profiles.c, game.c, mapcap.c, emu.c or logo.c. For an
-  intended change: rule first, then profile, then `--update CASES` after
+  (attach it with add_repo; its `dependencies.json` is described below). **When to run what** (the owner's rule, Nov 17,
+  2026): run only the cases the work can affect, and the full suite once
+  per release.
+  - *Game work* (a new game, or compatibility work on one): the game's own
+    cases, including new ones for its new rules, plus the cases of any
+    shared code the work changed (`game.c`, `second.c`, `hud.c`, `emu.c`, `mapcap.c`, `logo.c`,
+    `ui.c`, shared parts of `profiles.c`...).
+  - *GitHub issues and PRs*: only the cases that involve shared code the
+    fix changed; a fix that touches none runs none.
+  - *Test builds*, the final test zip before a release included: the same,
+    only cases for shared code changed or new game rules since the last
+    build.
+  - *A release*: the full suite, once, when the owner asks to cut it (see
+    "Release"). Not for a game's merge, not for a test zip, not for a
+    version bump.
+  **Which games run a shared file** is measured, not guessed:
+  `gba-ds-tests/dependencies.json` (`DEPENDENCIES.md` beside it is the
+  readable form: per game, the files and functions it runs) maps each
+  function of `src/` to the games whose cases execute it, from a gcov run
+  of every game (`tools/regress_deps.py`). `--changed` reads it, so a
+  change inside `twins.c`'s `update_tall` picks the pinball games (once the map is measured with twins.c; until then the file is unknown to it and picks every game), not all
+  fifty-odd. A change the map can't place (outside any function, a new
+  function, a header, a file it doesn't know) picks every game that runs
+  the file, or every game: never fewer. `tools/regress_deps.py show
+  GAME|FILE` answers "what does this game rely on" / "who runs this
+  file"; `check` says how far `src/` has moved on from the measurement.
+  The map goes stale when code starts calling something it didn't: after
+  a release's full run, or when `check` lists more than a handful of new
+  functions, `measure` (a full run on the coverage build, about as long as
+  the suite) and `build`, and commit the result to the fixtures repo.
+  For an intended change: rule first, then profile, then `--update CASES` after
   looking at every differing picture in build/regress/index.html; commit the
   goldens in the fixtures repo saying which rule changed. Before a release,
   `--uncovered` lists the rules marked *By hand:* to check on the device
   (and the releases tested only on their logo). `--changed` runs only the
   games a change touches (docs/TESTING.md); GitHub runs that on every push
-  to dev / android / game/* (`.github/workflows/regress.yml`; the full
-  suite for a "Release vX.Y.Z" commit or "Run workflow" with "full"). `GBADS_SYNC=1`
-  makes captures and logo extraction run inline, so runs are exact; the app
+  to dev and game/* (`.github/workflows/regress.yml`; on any other branch,
+  dispatch it; the full
+  suite only for "Run workflow" with "full", once per release). The
+  workflow has time limits (`select` 10 min, a shard 45, the fixtures'
+  download two tries of 5 min, the cases 30): a shard that fails on a time
+  limit with no failing case is a download, not the code: re-run the failed
+  jobs (`gh api -X POST repos/kyannon/gba-ds/actions/runs/RUN_ID/rerun-failed-jobs`),
+  and if it fails again, run that shard locally (`python3 tools/regress.py
+  GAMES --shard N/K`); docs/TESTING.md, "On GitHub". `GBADS_SYNC=1`
+  makes captures and logo extraction run inline, so runs are exact (in the module and
+  core it sets emu.c's `emu_sync_work`, which a core sets with `emu_set_sync_work`: the map
+  captures, logo extraction, the profiles' own workers and the climb copy's pictures on
+  the caller's thread; the app's own threads read `GBADS_SYNC` themselves); the app
   draws with SDL's software renderer (`SDL_RENDER_DRIVER=software`, set by
   regress.py), the same on every machine (through Mesa's OpenGL, blended
   text came out a shade apart from GitHub's runners). A failing case prints
@@ -375,8 +625,9 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   GitHub run keeps). By
   default regress.py also runs the app unpaced (`GBADS_NOPACE=1`) and
   drawing only screenshot and touch frames (`GBADS_DRAW_SHOTS_ONLY=1`),
-  the CPU count + 1 cases at a time: the full suite takes 10-15 minutes
-  on a session's 2 cores (more drawing every frame). `--paced` runs as
+  the CPU count + 1 cases at a time: the full suite takes about 27 minutes
+  on a session's 2 cores (1421 cases, Nov 16, 2026; it grows with the
+  cases; more drawing every frame). `--paced` runs as
   players do. The container's disk can fill up: clear `build/regress` and
   old `dist/` zips. A check that a screen shows nothing there (GEN-1): on
   a live second screen (a HUD over the logo, a card, a podium) it looks
@@ -401,6 +652,50 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   `emu_hud_band`, also the layers whose BGxCNT has given values on a line:
   Advance Wars' conversations). The harness has `split BGMASK PRIO` /
   `split off` and `hudshot NAME`.
+  Widescreen patches (docs/WIDESCREEN.md, rules WS-n; merged Nov 27, 2026, v1.6.5): a
+  patch's 32-byte marker `GBADS-WIDESCREEN` in the ROM as played (`emu_wide_find`)
+  makes `emu_wide_on` hook the game core's renderer like the HUD split and feed two
+  more software renderers looking a margin to each side (text BGs by mGBA's layer
+  offsets, sprites by their own moved OAM copy, affine reference points and window
+  edges moved); `emu_wide_compose` puts the margins round the frame game.c shows
+  (`game_tex_*`; `game_scale` keeps the picture's shape). `GBADS_WIDE=16:9` forces it
+  on any game (for writing a patch); the web player's wide view (`pack.py --wide`,
+  published at /wide; docs/WEB-PLAYER.md) does it from its bar while the game runs
+  (`web_wide` -> game.c `wide_force_apply` -> `emu_wide_set`). `tools/widescreen.py` makes the marker and
+  patches; `tools/widetest/build.py` the test ROM (ZWSE) and its patches. GBA DS's
+  own patches live in `widescreen/` (never in a release; `index.txt` from
+  `tools/widescreen.py index`); `src/widedl.c` fetches that list once a run (raw
+  GitHub, branch `GBADS_WIDE_REF`: main, dev for -dev builds, a side build's own;
+  `GBADS_WIDE_URL` overrides) and downloads a patch, SHA-256 checked; the Patches
+  menu offers the one for each screen's shape (`PR_DOWNLOAD`), and one widescreen
+  patch is on at a time (`patch_wide_alone`).
+  State files (issue #39): loading (and `emu_state_file_kind` /
+  `_rom_crc` / `_get_extra`) takes mGBA's own files and RetroArch's /
+  BananaFront's (`RASTATE`, RZIP-compressed (zlib, or zstd since issue #78: the
+  vendored decoder `third_party/rzstd`) or not, its mGBA core's bytes in
+  the MEM block); `emu_state_save_file_as` writes either, with GBA DS's
+  second-screen block (EXTDATA_GBADS) inside the mGBA bytes; `emu_state_save_mem` /
+  `_load_mem` / `emu_state_mem_get_extra` are the same in memory (a libretro core's
+  serialize), and `emu_save_memory` gives the game its battery save in a buffer
+  (`RETRO_MEMORY_SAVE_RAM`; docs/LIBRETRO.md). Save States
+  shared with RetroArch (`state_folder = retroarch`, game list Settings >
+  Save States, Linux and, since issue #111, Android: docs/ANDROID.md): paths.c `retroarch_state_dir` works out RetroArch's
+  folder from its retroarch.cfg as RetroArch does (ROCKNIX: setsettings.sh's
+  `/storage/roms/savestates/<system>`), game_paths points slots 0-9 and the
+  auto state at `.state`, `.state1`-`.state9`, `.state.auto` there
+  (`gp.raDir`), with a `<state>.png` thumbnail and the `.ra` progress in
+  `<state_dir>/retroarch/`. The quick state and patched games' own states
+  stay GBA DS's. Settings > System has Save States and RetroArch's State
+  Folder (library.c ROW_STATES / ROW_STATES_DIR); the folder row opens `folderpick.c`'s `folder_pick` (a
+  screen of its own, Linux: folders only, B up, a count of `.state` files,
+  Use This Folder / Automatic) and keeps `retroarch_state_dir` in
+  library.cfg. Checked: both ways byte-identical 120 frames on against
+  mGBA's libretro core, and BananaFront's statefile.c reads and writes the
+  same files. Rule GEN-13 (docs/games/README.md); cases `aw-*retroarch*`
+  (regress.py's `retroarch` field: a stand-in retroarch.cfg and state
+  folder; `file` / `no_file` checks). Every load logs `load state: PATH:
+  loaded / not loaded (KIND)`; bug reports' info.txt has a "Save states:"
+  line (shared or not, the folder).
 - `profiles.c/.h` everything game-specific (MapProfile; Advance Wars 1 and
   2 share their code, addresses in `awRegions`; Final Fantasy Tactics
   Advance's first second screen, with its UI-sprite tagging ROM patch, is
@@ -408,15 +703,16 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   map, screen and memory probes, crops, captureHide/underHide sprite rules,
   logo extraction, regional variants (`variants[]` + patch functions), and
   for logo-only games (Tony Hawk's Pro Skater 2) the `snap` screen copy and
-  `controls` four-face layout (Super Mario Advance 2: `controls.snes`, with the camera pan poke done in game.c's run_frame), (Mario Kart; Super Mario Advance 2 in levels, beside its map capture) the `hud` split and when it's on. Pokémon Pinball has `tall`: the table over both screens as one tall view (game.c update_tall), its top row min(the game's view, rows - 320): the top screen the game as it is while that's its view, else a copy held at rows - 320 with the game's screen-fixed things laid over it (BG0 and the sprites found fixed, drawn by the HUD split: emu_hud_keep_exact); the bottom screen a second copy held 160 rows below the view's top (twins[], run_frame: every frame each copy is taken from the game's state from before the frame before, held at its row (camera stores NOPed, its own pans compensated, twin_jump) and run that frame and this one, on worker threads beside the game: a copy left on its own fell behind the game's logic); sprites alike the game's hidden only when fixed to the screen or wrapped round (twin_hide); paused, the Mart or a message: the game's whole screen on the bottom one (PP-11). See docs/PINBALL.md. Sonic Pinball Party uses the same with `tall.live.carry` (its camera is a row, its table tiles stream through a vblank queue): each copy keeps its own BG0 tile ring, scroll vars and queued ring copies from its last frame (carry_take / carry_put) and walks its camera to its row; the game's own picture is used wherever it has the rows; docs/games/sonic-pinball-party.md has its addresses, tools/scout/sjump.c the experiment. A compilation with its own RAM per game (Game Boy Wars Advance 1+2, `BGWJ`) has `pick`: game.c's ss_switch sets the second screen up again for the variant it names (BGW1, BGW2). Other profile switches: `logoIf` / `logoIfOr` (the logo while they match,
+  `controls` four-face layout (Super Mario Advance 2: `controls.snes`, with the camera pan poke done in game.c's run_frame), (Mario Kart; Super Mario Advance 2 in levels, beside its map capture) the `hud` split and when it's on. Pokémon Pinball has `tall`: the table over both screens as one tall view (twins.c update_tall), its top row min(the game's view, rows - 320): the top screen the game as it is while that's its view, else a copy held at rows - 320 with the game's screen-fixed things laid over it (BG0 and the sprites found fixed, drawn by the HUD split: emu_hud_keep_exact); the bottom screen a second copy held 160 rows below the view's top (twins[] in twins.c, driven from game.c's run_frame by twins_before / twins_second_start / twins_after: every frame each copy is taken from the game's state from before the frame before, held at its row (camera stores NOPed, its own pans compensated, twin_jump) and run that frame and this one, on worker threads beside the game: a copy left on its own fell behind the game's logic); sprites alike the game's hidden only when fixed to the screen or wrapped round (twin_hide); paused, the Mart or a message: the game's whole screen on the bottom one (PP-11). See docs/PINBALL.md. Sonic Pinball Party uses the same with `tall.live.carry` (its camera is a row, its table tiles stream through a vblank queue): each copy keeps its own BG0 tile ring, scroll vars and queued ring copies from its last frame (carry_take / carry_put) and walks its camera to its row; the game's own picture is used wherever it has the rows; docs/games/sonic-pinball-party.md has its addresses, tools/scout/sjump.c the experiment. DK: King of Swing (logo-only) has `climb` (climb.c, second.c `update_climb`, run from `second_step`): in a level the game on the bottom screen and the level above it on the top, drawn by one copy of the game taken from its state every frame with its camera rows lowered 160 and its camera code patched (the profile's `patch`, re-applied with `emu_state_patch32` for IWRAM code), run on its own thread (in step with the game on one core, its pace dropping when the device can't keep up: `climb_pace`); the web player runs it in a worker of its own (docs/WEB-PLAYER.md). `pinball_live = 0` turns it off. A compilation with its own RAM per game (Game Boy Wars Advance 1+2, `BGWJ`) has `pick`: game.c's ss_switch sets the second screen up again for the variant it names (BGW1, BGW2). Other profile switches: `logoIf` / `logoIfOr` (the logo while they match,
   map and HUD kept for after; Super Mario Advance 4's World-e castle hall;
   the logo stays until a new HUD picture is drawn, at most a second),
   `hud.freeze` (the HUD picture held as it is while they match: SMA4's
   status bar sliding off), `hud.offAfter` (the HUD off from when they match
   until `on[0]` stops: Superstar Saga's results and level-ups, to the
-  battle's end). Adding a game mostly means a profile.
+  battle's end). A profile whose `composePages` gives pages that turn on a timer (a status screen's three pages, the party's members) sets `pages` (not a marker's blinking frames: they restart with each capture, pages keep their place); it is also what a Toggle row `pages` means (GEN-14), and toggle.c's `second_page()` is the one place that says which page is up. Adding a game mostly means a profile.
+- **The second-screen module**, moved out of game.c without SDL so a libretro core can call it as the app does (discussion #75; built on the branch `libretro-core`, merged into `dev` Nov 27, 2026, its full regression run green; every step in the project's `claude/discussion-75-extraction-log.md`; `docs/LIBRETRO.md` is the guide for the core, which Davey-Hughes writes): `second.c` / `second.h` (its state, `SecondState sec`: the capture's pictures, the refresh, the still, the screen copy, the climb view, the toggle's state; and its calls), `hud.c` / `hud.h` (the HUD split and the fights' picture, `HudState hud`), `twins.c` (the Pinball copies and the tall view's composer, `update_tall`, handed the app's state in a `TallEnv`), `toggle.c` (the contextual toggle's state machine and `second_page()`), `workers.c` (the copies' worker threads), `rgba.c` (`rgba_resample`, also ui.c's) and `clamp.h` (SDL's own min / max / clamp macro text, so moved code computes exactly as before: they're type-generic, int stand-ins truncated the HUD's float scaling). What a core calls, in order (tools/second_driver.c is the reference): set `sec.emu / cfg / debug / romPath`, `sec.hooks` (present, presentGba, logoLoad, logoFree) and `hud.hooks` (presentHud, presentCombat, hasCombat, saveBmp); open the game (`emu_open` with its battery save, `profile_set_rom`; `emu_set_sync_work(true)` for exact runs with no threads of the module's or the core's own for that work); `second_game_start()`, `second_open(rom, code, screens)`, a first state if any, `second_loop_start()`; each frame `second_frame_start()`, the game's frame through `second_run_frame(keys)` (the copies run around it), `second_step(screens)`, then `second_shown(&dim)` says which picture the second screen shows; a frame the module doesn't step (a frontend's run-ahead or replay): `emu_frame_aside(&emu, keys)`, then `second_game_pieces()`, nothing else; a state load (a frontend's from memory: `emu_state_load_mem_through`, its battery save written through): `second_jump()`, `second_state_loaded(block, n)` (GBA DS's block, put back at the next frame), `second_new_subject()`; a restart: `emu_reset`, `second_jump()`, `second_restarted()`; the logo changed (finished extracting, or switched): `second_logo_changed()`; `second_state_save` with states; `second_idle_picture` / `logo_draw` for the logo; `second_close()` before the game's emulator is closed (a compilation's switch: `second_drop()` then `second_open`); `profiles_shutdown()` at the core's deinit (the profiles' own workers). game.c's `ss_setup` / `ss_switch`, `run_frame`, `state_load`, `restart_game`, `logo_refresh`, `draw_game` and the end of a game call the same (game.c writes the module's state itself only to set it up, `sec.emu` / `cfg` / hooks, to count frames, `sec.frame`, the host's, and in `rebuild_textures`, which puts every picture up again after the GPU lost its textures: an app-only event), with the app's own parts around them (controls, button settings, WarioWare's sensor and screens, Android pinning, swallow keys, the SNES layout's camera pan, rewind, rumble). The app's calls can be traced (`GBADS_MODULE_TRACE`: second.c `second_trace_begin`; a core traces a state it loads from memory with `second_trace_state_mem`) and replayed by the driver; regress.py's `"driver": true` cases check they give the same pictures (docs/TESTING.md). Keep anything only the module uses `static` in its own file; the headers are the module's interface.
 - `mapcap.c` map capture on a hidden second core in a background thread.
-  A `room` key change starts one once it has held 3 frames (game.c), calling
+  A `room` key change starts one once it has held 3 frames (second.c `map_refresh_step`), calling
   off one still running (`mapcap_cancel`: the shadow's frames stop running,
   `emu_cancelled`, composers keep nothing); `aw_run` waits draw only their
   last two frames (`emu_frame_blind`). `GBADS_DEBUG=1` logs each capture's
@@ -428,9 +724,16 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   else the bezel in its default colours), on `overlay_screens`. `tools/make_overlays.py` is the
   design's reference (the master images, a set for every device in `docs/devices.csv` to check
   against) and `--embed` makes `src/bezel_logo.c`. regress.py runs with `--overlays=off`.
-- `game.c` a play session: input, the second screen (map, logo, THPS2
-  snapshot), the quick bar (Controls picker, buttons, bug reports), pause
-  menu, cheats screen, screenshots.
+- `game.c` a play session: input, the second screen's textures and drawing
+  (its pictures come from the module above: map, logo, THPS2 snapshot, HUD),
+  the quick bar (Controls picker, buttons, bug reports), pause menu, cheats
+  screen, screenshots.
+  The contextual toggle (GEN-14, issue #37; settings `toggle`, `auto_rotate`,
+  `toggle_button`, hotkey action `HK_TOGGLE`, HOME + A; the state machine and `second_page()` are in `toggle.c`, the button in game.c): `toggle_ready()` is the one
+  gate, `toggle_press()` / `toggle_step()` the state machine (a turn that waits
+  fades the picture: `fadeLevel`), `toggle_new_subject()` starts the pages again
+  at the first when a capture was for a new subject (`capSubject`), `second_page()`
+  says which page is up. The button: `toggle_btn_screen()` / `toggle_btn_geom()` / `draw_toggle_btn()` (its own 240x176 canvas, so it can sit in the margin under the picture; `cv_put` draws on `cvBuf`), the tap claimed in the pointer loop before "a tap opens the menu". Views (Step 4): a profile with `views` (FF4 first) gives `composePages` pictures the toggle turns to, the first being what shows (no timer); `second_page()` returns `pageOffset` for them. A profile with `onPress` (and `altHere`, whether the other view exists here) has its other view captured on the press: `viewAlt`, `pressCap`, `viewWait`, `fadeUpload` (the old view fades out, the capture is asked for once it's dark, `mapcap_set_alt` before `mapcap_request`, composers read `mapcap_alt_view()`; a refresh still running is called off by the press; `tg_view_mode` says view or pages, the last page of a paged other view bringing the first back; no answer in 600 frames and the old view returns): Minish Cap, Mother 3, Mario & Luigi, Harvest Moon (`hm_farm`: the Farm Map scrolled in stops of 200 x 100 pixels by BG1's scroll, stitched, all sprites hidden, shrunk). In-game settings rows the game can't use (`toggle_supported`, `tallSupported`) are greyed out (`row_disabled`). `tools/regress.py` lints the Toggle rows (`toggle_lint`). Tests: `GBADS_TOGGLE_WAIT=N` (a case's `env`) forces a wait.
 - `ra.c` RetroAchievements (casual only) via rcheevos' rc_client, vendored in
   `third_party/rcheevos` (v12.5.0, trimmed: no hashing beyond md5.c, no
   libretro/RAIntegration). Server calls run the system `curl` in a worker
@@ -441,23 +744,71 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   no-op stubs elsewhere (Android: no curl yet). Test offline with
   `tools/ra_mock.py` (a stand-in server on 127.0.0.1:8099) and
   `--retroachievements=1 --ra-username=tester --ra-password=secret
-  --ra-host=http://127.0.0.1:8099`. Hardcore is not allowed before the app
-  has been public for 6 months (from Oct 13, 2026).
-- `mapper.c` Settings > Map Buttons (Linux): asks for each button, builds an SDL mapping for that controller, kept in `<state_dir>/controllers.txt` and logged (bake device ones into `dist/gamecontrollerdb.txt`). Input scripts drive it with a virtual pad: `JOYBTN:n`, `JOYHAT:v`, `JOYAXIS:n,v`, `JOYBTN:-`.
+  --ra-host=http://127.0.0.1:8099` (the mock also has game 777's Rich
+  Presence and a leaderboard; `touch /tmp/ra_mock_down` makes unlocks and
+  entries fail with HTTP 503). Hardcore (rule GEN-16: `ra_hardcore`
+  in prefs.cfg, the Game page's Hardcore item, hidden by `RA_HARDCORE_MENU 0` in ra.h until RetroAchievements approves (the owner's rule, Nov 22, 2026; set 1 then, and rewrite the wiki's Hardcore section and the changelog line); `ra_hardcore()` /
+  `ra_start_mode` / `ra_set_hardcore` / `ra_reset_wanted` in ra.c) is built
+  but not approved by RetroAchievements, which wants the app public for 6
+  months first (from Oct 13, 2026: Apr 13, 2027, unless they take libmgba as
+  the parent emulator); the plan and the rules page's checklist are in the
+  project's `claude/issue-82-progress.md`. Every state load goes through
+  game.c `state_load`, which refuses in hardcore; rewind, fast forward (`canFF`)
+  and cheats are gated beside it (`cheats_sync`). The regression suite doesn't cover RA
+  (no mock server in regress.py): test with `tools/ra_mock.py` and
+  `--ra_hardcore=1` (run it with `--update_check=0` from the game list: a
+  host run once updated itself over `build/host`). The compliance document for
+  RetroAchievements' team is `docs/RETROACHIEVEMENTS.md`.
+  Also in ra.c: the user agent (`GBADS/<numbers> (Linux|Android)
+  mgba/<numbers> rcheevos/<ver>`), the events for leaderboards, challenge and
+  progress indicators (drawn in the corners of the popup screen by
+  `draw_overlays`; leaderboards only run in hardcore, rc_client has no
+  softcore switch, so to see them on the host set the hardcore flag for a
+  local test build and put it back), and **`states/ra/pending.txt`**: every
+  unlock and leaderboard entry rc_client sends is kept (without the token) until the server
+  answers, then replayed at the next sign-in before the game loads
+  (`pending_track` / `pending_replay`; `replayBusy` holds `begin_load`).
+- `drmlease.c` (Linux; issue #86): the second screen on a panel leased from gamescope. ui.c opens it when there's one display and `GBADS_DRM_LEASE` is set (`drmlease_open`: the lease through libwayland-client opened at run time, headers and drm-lease protocol code in `third_party/wayland`, MIT; the panel lit by one atomic commit; two dumb buffers flipped on the leased plane, turned by the panel's orientation; kernel ioctls, no libdrm), makes views[1] a software view (`create_software_view`, retained: drawn only when it changes, `UI_RETAINED`) and `drmlease_present` puts its surface on the panel each frame. The touchscreen's turn comes from the panel's orientation (`touch_rotate`), and `evdev_touch_poll` opens its device with the `openat` system call (Steam's preloaded overlay made `open` fail on it). Test without a panel: docs/TESTING.md, "The leased panel's second screen". Licence: the lease request is a port of Azahar-Enhanced's (GPLv2 or later), noted in the file, `wiki/Licenses.md` and the zip's licenses folder.
+- `mapper.c` Settings > Map Buttons (Linux): asks for each button, builds an SDL mapping for that controller, kept in `<state_dir>/controllers.txt` and logged (bake device ones into `dist/gamecontrollerdb.txt`). Keys (issue #87: a phone's keypad) when the first press is a key: `<state_dir>/keys.txt`, read by ui.c `ui_load_keys` (each key counts as that controller button). Input scripts drive it with a virtual pad: `JOYBTN:n`, `JOYHAT:v`, `JOYAXIS:n,v`, `JOYBTN:-`, and keys: `KEY:scancode`, `KEY:-`.
 - `update.c` updates (Linux): GitHub's latest release, the notice and
   Settings > Updates (library.c), download through `http.c` (curl, or
   libcurl), SHA-256 check (`sha256.c`), install over the app's folder via
   `.new` files and rename (gba-ds.cfg kept), then main() execs the new
   binary. Test offline with `tools/update_mock.py` (docs/TESTING.md).
-- `library.c` the game list and its Settings screen (and the selected
+- `library.c` the first-run language question (GEN-18, issue #92:
+  `library_language_ask`, before the game list and from game.c at the first
+  pause; `library_language_ask_built` says which builds ask: a version
+  without `-dev`, or `GBADS_LANG_ASK` (Makefile `LANG_ASK`, build-rocknix.sh
+  and the environment), never `__wasi__`; main.c marks a first install,
+  an empty states folder, with `language_asked = 0`; regress.py sets
+  `GBADS_LANG_ASK=0` unless a case asks), the game list and its Settings screen (and the selected
   game's ROM checksum, read once per file on a worker thread and kept in
   `<state_dir>/roms.cache`: "Romhack: ..." / "Modified ROM" under its logo,
-  GEN-8; regress.py's `"kind": "library"` cases); `esinteg.c` the
-  EmulationStation integration; `cheats.c` RetroArch .cht files;
+  GEN-8; regress.py's `"kind": "library"` cases). The scan (issue #49):
+  every ROM's game code is kept in `<state_dir>/codes.cache` by path, size
+  and date (`archives.cache` before v1.5.3, archives only), patches are
+  looked for only for games that are listed, and "Loading games..." shows
+  from 0.3 s into a slow scan (not with GBADS_SYNC). Back from a game, the
+  list is kept when no ROM folder's time changed (and rom_dir, show_all,
+  name_tags are the same); only the game just played is looked at again
+  (log: "folders unchanged"). A ROM replaced in place, same name, keeps
+  its old entry until the app starts again; `esinteg.c` the
+  EmulationStation integration; `cheats.c` RetroArch .cht files; `chtdl.c` the Cheats list's "Download / Refresh cheats from libretro" (GEN-17: GBA DS's list `cheats-index/gba.txt`, made by `tools/make_cheat_index.py` from libretro-database and checked weekly by `.github/workflows/cheat-index.yml`, which opens an issue when it's stale since no workflow can push; files from libretro's master into `cheats/libretro/`, `codes.txt` there by game code (`cheats_own_dir`: on Android cheat_dir's first folder); on Android through Java's HTTP, in the web player through the worker's `web_http_get` (http.c's web build, no threads: the list fetched when a download is asked for); regress.py's `libretro_cheats` cases serve a stand-in);
   `ui.c` SDL windows, input, drawing, the pause-menu text images.
 
 ## Device facts
 
+- **Hardware support is written down as rules** (`docs/HARDWARE.md`, HW-n;
+  the player-facing list is `wiki/Supported-hardware.md`), as games' are in
+  `docs/games/`. Work for a device (an issue labelled `hardware-support`, a
+  device in a bug report, a new system in launch.sh) adds or updates its HW
+  rule and its wiki row in the same branch, and marks the code it adds with
+  the rule (`/* HW-7 */`). Before changing code a rule names (grep the page
+  for the file or function), read the rule, keep it true, and list the rules
+  touched in the commit message. The wiki's "Last tested" changes only when
+  someone runs that version on the device, never at release time on its own,
+  except the RG DS Plus on BananaOS row (HW-1, the primary test environment,
+  tested on every build): the release moves it to the new version.
 - ROCKNIX on the RG DS Plus, sway compositor; the app spans both screens
   with one window ("fullscreen global"). Face buttons arrive by position:
   SDL "B" is the right button (GBA A), "A" the bottom, "X" the top, "Y" the
@@ -510,6 +861,7 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   with each launcher's `run-` written `run''-` (the same to the shell), and
   the games GBA DS doesn't support play without Banana's panel (a known
   issue; a per-game hook was asked of Banana's developers).
+- **Armada** (github.com/armada-os/armada, the AYN Thor's own system; issue #86, PR #96 by cerroverb): in **Game Mode** gamescope shows only the top panel and leases the bottom one (DSI-1) to a program that asks through the Wayland protocol `wp_drm_lease_device_v1`; on the desktop both panels are KDE's and GBA DS makes a window on each. `dist/launch.sh` (its "another system" branch) reads `/usr/libexec/armada/device-env` for `ARMADA_SECONDARY_CONNECTOR` / `ARMADA_SECONDARY_TOUCHSCREEN`, passes the touchscreen as `--touch-device` and, when Game Mode's `gamescope-primary` socket exists, sets `GBADS_DRM_LEASE` (the connector) and `GAMESCOPE_WAYLAND_DISPLAY=gamescope-primary`; its first log lines say what it found ("Armada: bottom panel ..."). `src/drmlease.c` does the rest (below). Tried by the contributor on a Thor in Game Mode from a Steam shortcut; the owner's own device is the RG DS Plus.
 - **The Stock Linux OS** (Anbernic's own) on the RG DS Plus (Buildroot, weston, two
   windows): launch.sh's "another system" branch. Ports in `/mnt/mmc/Ports`,
   ROMs `/mnt/mmc/Roms/GBA`. Touch: `anbernic_misc/tpctrl` 0 (on) for the run
@@ -528,7 +880,9 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
   package registries only: not the device, not other websites from the
   shell. Test builds go to the owner with SendUserFile; they report back.
 - **Build:** `GBADS_WEB_WORK=<scratch dir>/wasm scripts/build-rocknix.sh`
-  (the web build's work folder outside the repo), output in `dist/`.
+  (the web build's work folder outside the repo), output in `dist/`. Only on
+  `dev`: from any other branch, an issue's included, add `GBADS_SIDE=<slug>`
+  ("Side builds").
 - **Git:** fetch with `git fetch -q origin '+refs/heads/*:refs/remotes/origin/*'`;
   push `git push -q origin dev`, then check `git rev-parse --short dev`
   against `refs/remotes/origin/dev` (the push prints nothing useful).
@@ -547,14 +901,18 @@ into `dev` once it's in good shape, so that `dev` stays releasable.
 - **The owner's preferences:** player-facing text in plain sentence case;
   changelog lines and release notes written for players (What's new /
   Fixes / Known issues / Install / upgrade, checksums at the end); a test
-  zip after every change, with a short note of what changed and what to
+  zip after every change (a widescreen patch alone: the `.ips` instead), with a short note of what changed and what to
   check on the device; known limitations said plainly. When a game's
   behaviour changes, the rule in `docs/games/` changes first.
 - **Open by-hand checks** (`tools/regress.py --uncovered`): none open
-  beyond the list it prints. Checked on the device for v1.4.2: AW2-4/5,
-  LTTP-5, GEN-2 (Super Mario World), GEN-6, PP-6, PP-9 (60 fps), Linux
-  updates (BananaOS), Android's update download (its install is still to
-  try), Pinball's two-screen view on Android.
+  beyond the list it prints; as of v1.5.1 every rule it lists has been
+  checked (each rule's note says when). Checked on the device for v1.4.2:
+  AW2-4/5, LTTP-5, GEN-2 (Super Mario World), GEN-6, PP-6, PP-9 (60 fps),
+  Linux updates (BananaOS), Android's update download (its install is
+  still to try), Pinball's two-screen view on Android. For v1.5.1:
+  MMBN-6, MPM-6, NFO-7, SM4-7, SMB2-3 on the device, GEN-4 by two full
+  runs. A new by-hand rule (or one whose game changed) is open until the
+  owner checks it again.
 - **Won't fix / not issues** (don't list them as outstanding): Advance Wars
   and Game Boy Wars' Field Training keeps the logo (won't fix); Mario
   Kart's course map at 2x is intended; Pokémon Pinball's bonus stages on

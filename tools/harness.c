@@ -22,11 +22,14 @@
 #include "../src/profiles.h"
 #include "../src/logo.h"
 
+#ifndef GBADS_ARMGBA
 #include <mgba/flags.h>
 #include <mgba/core/core.h>
+#endif
 
 #include <ctype.h>
 #include <stdio.h>
+#include <sys/stat.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -68,7 +71,7 @@ static uint32_t* hudBuf; /* split's picture */
 static void shot(const char* name) {
 	char path[512];
 	snprintf(path, sizeof(path), "%s/%s.png", outdir, name);
-	write_png(path, emu.fb, GBA_W, GBA_H, GBA_W);
+	write_png(path, emu_fb(&emu), GBA_W, GBA_H, GBA_W);
 }
 
 static uint8_t watchBuf[0x40000];
@@ -80,28 +83,34 @@ int main(int argc, char** argv) {
 		return 1;
 	}
 	outdir = argv[2];
+	mkdir(outdir, 0755); /* (a folder that isn't there yet: made, rather than every write failing; a dumpram crashed on it) */
 	FILE* in = argc > 3 ? fopen(argv[3], "r") : stdin;
 	if (!in) {
 		perror("script");
 		return 1;
 	}
-	if (!emu_open(&emu, argv[1], NULL, false)) {
+	/* HARNESS_SAVE=path: a battery save to run with (the file is written to as the game saves) */
+	if (getenv("HARNESS_BIOS")) snprintf(emu_bios_path, sizeof(emu_bios_path), "%s", getenv("HARNESS_BIOS")); /* a BIOS file, as Settings > GBA BIOS (issue #78) */
+	if (!emu_open(&emu, argv[1], getenv("HARNESS_SAVE"), false)) {
 		return 1;
 	}
 	fprintf(stderr, "game code %s\n", emu.gameCode);
+	profile_set_rom(emu.gameCode, emu.romCrc); /* (a known mod's own profile, as the app has it) */
 	/* the profile's ROM patches, as the app applies them (HUD split games) */
 	if (profile_patch_rom(profile_find(emu.gameCode), &emu)) fprintf(stderr, "ROM patched\n");
 	MapCapture* mc = mapcap_create(argv[1], emu.gameCode, getenv("FULLMAP") == NULL);
 
-	char line[512];
+	char line[2048];
 	while (fgets(line, sizeof(line), in)) {
 		char* p = line;
 		while (isspace((unsigned char) *p)) ++p;
 		if (!*p || *p == '#') continue;
-		char cmd[32] = "", a1[256] = "", a2[64] = "", a3[64] = "";
-		sscanf(p, "%31s %255s %63s %63s", cmd, a1, a2, a3);
+		char cmd[32] = "", a1[256] = "", a2[1400] = "", a3[64] = "";
+		sscanf(p, "%31s %255s %1399s %63s", cmd, a1, a2, a3);
 		if (!strcmp(cmd, "hold")) {
 			run(parse_keys(a1), atoi(a2));
+		} else if (!strcmp(cmd, "gyro")) { /* gyro COUNTS: the cartridge's gyro reads this many counts from rest (WarioWare: Twisted!) */
+			emu_set_gyro(&emu, (int32_t) ((int64_t) atoi(a1) * (1 << 21)));
 		} else if (!strcmp(cmd, "wait")) {
 			run(0, atoi(a1));
 		} else if (!strcmp(cmd, "tap")) {
@@ -167,6 +176,9 @@ int main(int argc, char** argv) {
 				printf(" %02X", emu_read8(&emu, addr + i));
 			}
 			printf("\n");
+		} else if (!strcmp(cmd, "rumble")) {
+			/* the motor's level now (GBADS_HARNESS_RUMBLE=1 gives the harness's game one; issue #83) */
+			printf("RUMBLE %.2f\n", emu_rumble_level(&emu));
 		} else if (!strcmp(cmd, "io")) {
 			/* I/O registers as the renderer sees them: io OFFSET COUNT (16-bit) */
 			uint32_t off = strtoul(a1, NULL, 0), n = strtoul(a2, NULL, 0);
@@ -176,7 +188,15 @@ int main(int argc, char** argv) {
 		} else if (!strcmp(cmd, "poke")) {
 			uint32_t addr = strtoul(a1, NULL, 0), len = strtoul(a2, NULL, 0), val = strtoul(a3, NULL, 0);
 			/* (little-endian: len bytes of val) */
-			for (uint32_t i = 0; i < len; ++i) emu.core->rawWrite8(emu.core, addr + i, -1, i < 4 ? (val >> (8 * i)) & 0xFF : 0);
+			for (uint32_t i = 0; i < len; ++i) emu_write8(&emu, addr + i, i < 4 ? (val >> (8 * i)) & 0xFF : 0);
+		} else if (!strcmp(cmd, "pokes")) {
+			/* pokes ADDR HEXBYTES: write a run of bytes given as hex digits
+			 * (a party of Pokemon is 600 of them) */
+			uint32_t addr = strtoul(a1, NULL, 0);
+			for (const char* h = a2; h[0] && h[1]; h += 2) {
+				char b[3] = { h[0], h[1], 0 };
+				emu_write8(&emu, addr++, (uint8_t) strtoul(b, NULL, 16));
+			}
 		} else if (!strcmp(cmd, "logo")) {
 			char path[512];
 			snprintf(path, sizeof(path), "%s/%s.png", outdir, a1);
@@ -192,14 +212,14 @@ int main(int argc, char** argv) {
 			static uint32_t a[GBA_W * GBA_H], b[GBA_W * GBA_H];
 			/* b = backdrop only (all layers off) */
 			emu_state_load(&emu, st);
-			for (int i = 0; i < 5; ++i) emu.core->enableVideoLayer(emu.core, i, false);
+			emu_layers(&emu, 0);
 			emu_frame(&emu, 0);
-			memcpy(b, emu.fb, sizeof(b));
+			memcpy(b, emu_fb(&emu), sizeof(b));
 			for (int L = -1; L < 5; ++L) {
 				emu_state_load(&emu, st);
-				for (int i = 0; i < 5; ++i) emu.core->enableVideoLayer(emu.core, i, L < 0 || i == L);
+				emu_layers(&emu, L < 0 ? 0x1F : 1u << L);
 				emu_frame(&emu, 0);
-				memcpy(a, emu.fb, sizeof(a));
+				memcpy(a, emu_fb(&emu), sizeof(a));
 				if (L >= 0) {
 					for (int i = 0; i < GBA_W * GBA_H; ++i) {
 						if (a[i] == b[i]) a[i] = 0xFFFF00FF;
@@ -210,7 +230,7 @@ int main(int argc, char** argv) {
 				else snprintf(path, sizeof(path), "%s/%s_L%d.png", outdir, a1, L);
 				write_png(path, a, GBA_W, GBA_H, GBA_W);
 			}
-			for (int i = 0; i < 5; ++i) emu.core->enableVideoLayer(emu.core, i, true);
+			emu_layers(&emu, 0x1F);
 			emu_state_load(&emu, st);
 			free(st);
 		} else if (!strcmp(cmd, "dumpram")) {

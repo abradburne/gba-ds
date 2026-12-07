@@ -59,6 +59,13 @@ int android_take_ra_credentials(char* user, size_t userSize, char* pass, size_t 
  * frame's work time (excluding the wait for the next frame). */
 void android_perf_init(int64_t targetNs);
 void android_perf_report(int64_t workNs);
+/* the menus and the game list: a press there asks for full speed for a moment (issue #36) */
+#define PERF_UI_TARGET_NS 8372000 /* (the game's: half a GBA frame) */
+void android_perf_ui(bool on);
+void android_perf_input(void); /* a button press or touch */
+void android_perf_tick(void);  /* once per read of the buttons */
+/* GammaOS's Dual-Stack Display for GBA DS: 1 on, 0 off, -1 not GammaOS */
+int android_gammaos_dualstack(void);
 
 /* Cores: the game thread alone on the fastest core (the highest-numbered of
  * equals, away from cpu0's interrupts), the map capture thread on the
@@ -71,11 +78,28 @@ int android_raise_thread(void);
 void android_pin_game_thread(void);
 void android_pin_worker_thread(const char* what); /* what: for the log */
 
+/* Pixels hidden by a hinge across the middle of the activity's window of
+ * w x h (a Surface Duo spanned over both screens), 0 if none. */
+int android_hinge_gap(int w, int h);
+/* Settings > Rotation (issue #60), for a phone or a Surface Duo (one
+ * display): 0 auto (follow the phone), 1 portrait, 2 landscape. Kept in the
+ * app's own storage; set also turns the window to it. */
+bool android_one_display(void);
+/* Whether the app with that package name is installed (and visible to GBA DS: Android 11+ needs it in
+ * the manifest's <queries>). Settings > System's RAOfflineProxy row (PR #115). */
+bool android_package_installed(const char* package);
+int android_rotation_get(void);
+void android_rotation_set(int mode);
 /* Size of the second display, if there is one. */
 bool android_second_size(int* w, int* h);
 /* A display's pixels per inch (view 0: the activity's, 1: the second), as
  * Android reports them; 0 if not known. */
 float android_display_ppi(int view);
+/* A display came or went and the activity is restarting the game (issue
+ * #90): the quit saves where the player is, and the next start loads it,
+ * whatever Save on quit / Auto-load say. _resume is true once per start. */
+bool android_relayout_save(void);
+bool android_relayout_resume(void);
 /* Copies a finished frame (ABGR8888, i.e. R,G,B,A bytes) to the second
  * display's surface, if it has one right now. */
 void android_second_present(SDL_Surface* frame);

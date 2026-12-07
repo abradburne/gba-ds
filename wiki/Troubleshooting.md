@@ -4,7 +4,7 @@ Every run writes a log, replaced on the next run:
 - ROCKNIX: `/storage/roms/ports/gba-ds/gba-ds.log`, including the screen set-up (`screens.sh`) before and after.
 - Android: `GBA DS/gba-ds.log`, plus `GBA DS/launch.log` for what a frontend sent when it started GBA DS.
 
-When there's a problem, the log reports it every 5 seconds: audio underruns, slow frames (with what took the time) and how busy the background map capture was.
+When there's a problem, the log reports it every 5 seconds: audio underruns, slow frames (with what took the time) and how busy the background map capture was. While all is well it still writes that line every 30 seconds. It includes the lowest and highest level the sound queue reached and the Sound delay in use (the queue normally sits between half and one and a half times the delay).
 
 **More detail:** on ROCKNIX, add a line `export GBADS_DEBUG=1` near the top of `gba-ds/launch.sh` (after the `#!` line). The log then also records every button, key and touch (with raw joystick button numbers), map captures, control-scheme switches and HUD changes. Remove the line afterwards; the log grows quickly.
 
@@ -32,7 +32,7 @@ If there's a `gba-ds-error.log` next to `GBA DS.sh` instead, the `gba-ds` folder
 
 ## Sound crackles
 
-- Raise `audio_latency` (default 64 ms) to 96 or 128.
+- Raise `audio_latency` (default 64 ms) to 96 or 128. GBA DS also does this itself, one step at a time, when the sound keeps breaking up (it says so on screen and in the log; `audio_auto = 0` turns that off). A low battery can slow a device down enough to need it (seen on BananaOS).
 - Set `map_interval = 180` in `gba-ds.cfg` (a map refresh every 3 seconds). Each map refresh runs a second copy of the game for a moment; on a slower device very short intervals crackle.
 - On the first run, the game list's thumbnails are still being made ("Loading thumbnail..."); starting a game waits only for its own, and the rest carry on when you're back in the game list.
 - **Frame Buffer** (pause menu → Display) smooths out occasional slow frames, at the cost of one frame of input delay.
@@ -61,11 +61,15 @@ The log's every-5-seconds report says whether the sound ran out (underruns) and 
 
 **My RetroArch progress isn't there.** On the first launch of a game GBA DS copies `Game.srm` to `Game.sav` next to the ROM. After that the two are separate: progress in GBA DS is in the `.sav`. To bring newer RetroArch progress over, copy the `.srm` over the `.sav` while GBA DS isn't running.
 
+**RetroArch on Steam doesn't load GBA DS's save states.** Its mGBA core comes through Steam and can be older than GBA DS's, and an older mGBA doesn't load states from a newer one. Use RetroArch from retroarch.com (see [Playing](Playing#save-states-shared-with-retroarch)).
+
 **A resume point is broken** (for instance after a cheat): delete `states/<game>.auto.state` and the game starts from its battery save.
 
 ## Android
 
 **The game and the second screen are the wrong way round** (or Pokémon Pinball's table is upside down across the screens). Android doesn't tell apps which display is on top, so GBA DS guesses: the larger one, or the second display when both are the same size. If it guesses wrong on your device, add `top_screen = app` (the display GBA DS opens on is the top one) or `top_screen = second` to `GBA DS/gba-ds.cfg` (see [Settings](Settings#screens)), and please tell us your device in an issue.
+
+**The second screen goes to the wrong display** (a USB-C screen such as the Retroid Dual Screen Add-on only mirrors the main screen). Some devices list more displays than they have. GBA DS lists them all in `GBA DS/launch.log` (lines starting with "display"); add `second_display = ` and the number or name of the one you want to `GBA DS/gba-ds.cfg` (see [Settings](Settings#screens)), and please tell us your device in an issue.
 
 **A frontend starts GBA DS but not the game, or "no ROM".** Look in `GBA DS/launch.log`: it lists the intent's action, data and extras. See [[Launching from Android frontends]] for the arguments each frontend needs.
 

@@ -12,7 +12,12 @@
 
 typedef struct MapCapture MapCapture;
 
+#ifdef __3DS__
+/* (each frame is kept three times over, 150 KiB a time: sixteen were 7 MiB of a 41 MiB heap) */
+#define MAP_MAX_FRAMES 4
+#else
 #define MAP_MAX_FRAMES 16
+#endif
 
 typedef struct MapResult {
 	bool ok;
@@ -20,6 +25,7 @@ typedef struct MapResult {
 	int w, h;
 	int nFrames;                 /* >1 when the map has an animated marker */
 	int frameStep;               /* emulated frames between animation frames */
+	bool pages;                  /* the frames are pages, a few seconds each (MapProfile.pages), not a marker's blinking */
 	uint32_t* pixels;            /* == frames[0] */
 	uint32_t* frames[MAP_MAX_FRAMES];
 	uint32_t serial;             /* increments with each successful capture */
@@ -39,7 +45,14 @@ MapResult mapcap_capture_sync(MapCapture* mc, Emu* live);
  * the newest successful result into *out (caller-owned buffers are managed
  * internally) and returns true if it is newer than lastSerial. */
 bool mapcap_request(MapCapture* mc, Emu* live);
+/* ONPRESS views (GEN-14): the next capture takes the game's other view (a
+ * profile's compose reads it); set before mapcap_request */
+void mapcap_set_alt(int on);
+int mapcap_alt_view(void);
 bool mapcap_busy(MapCapture* mc);
+/* What every capture has taken so far (the one running included, up to now), in microseconds and shadow-core frames:
+ * sums that wrap (the bench's columns take differences). The game thread's, which owns the capture. */
+void mapcap_work_totals(uint32_t* us, uint32_t* frames);
 /* Calls off the capture running, if any (the game moved on: a newer one's
  * wanted): it stops at once and publishes nothing; mapcap_busy is false
  * again as soon as it has. */

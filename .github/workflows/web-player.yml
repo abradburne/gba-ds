@@ -1,4 +1,4 @@
-# The web player on GitHub Pages (https://kyannon.github.io/gba-ds/): built
+# The web player on GitHub Pages (https://kyannon.github.io/gba-ds/, and its wide view at /wide): built
 # from main (each release) and published, with the web build inside; the
 # one-file player is downloadable beside it. Pages must be set to "GitHub
 # Actions" (Settings > Pages > Source) once. docs/WEB-PLAYER.md.
@@ -37,13 +37,13 @@ jobs:
             deps/mgba
             deps/SDL2
             deps/sdl-host
-          key: host-deps-${{ runner.os }}-${{ hashFiles('scripts/mgba-options.sh', 'scripts/setup-host.sh') }}
+          key: host-deps-${{ runner.os }}-${{ hashFiles('scripts/mgba-options.sh', 'scripts/setup-host.sh', 'third_party/mgba-patches/*') }}
 
       # the WASI toolchain and the web build's libraries
       - uses: actions/cache@v4
         with:
           path: wasm-work
-          key: wasm-work-${{ runner.os }}-${{ hashFiles('scripts/wasi-toolchain.sh', 'scripts/build-web.sh', 'scripts/mgba-options.sh', 'web/SDL_config_wasi.h', 'web/sdl_*.c') }}
+          key: wasm-work-${{ runner.os }}-${{ hashFiles('scripts/wasi-toolchain.sh', 'scripts/build-web.sh', 'scripts/mgba-options.sh', 'third_party/mgba-patches/*', 'web/SDL_config_wasi.h', 'web/sdl_*.c') }}
 
       - name: Host deps
         run: scripts/setup-host.sh > build.log 2>&1 || { tail -n 60 build.log; exit 1; }
@@ -58,6 +58,11 @@ jobs:
           unzip -q build/web-player/gba-ds-web-player-*.zip -d unpacked
           cp -r unpacked/*/. _site/
           cp build/web-player/gba-ds-web-player-*.html _site/gba-ds-web-player.html
+          # the wide view (docs/WIDESCREEN.md): the same player drawing any game wider, at /wide
+          scripts/build-web-player.sh --wide --build
+          unzip -q build/web-player/gba-ds-wide-player-*.zip -d unpacked-wide
+          mkdir -p _site/wide
+          cp -r unpacked-wide/*/. _site/wide/
           echo "Published GBA DS $(cat VERSION): $(ls _site | wc -l) files" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-pages-artifact@v3

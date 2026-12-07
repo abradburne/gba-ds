@@ -30,7 +30,7 @@ Every run is deterministic: GBADS_SYNC=1 makes map captures and logo
 extraction run inline, at the same frames each time, so goldens are
 compared exactly (a case can allow a tolerance). See docs/TESTING.md.
 """
-import argparse, fnmatch, glob, html, json, os, re, shutil, subprocess, sys, tempfile, time, zipfile
+import argparse, fnmatch, glob, html, json, os, re, shutil, struct, subprocess, sys, tempfile, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 try:
@@ -86,6 +86,9 @@ class Run:
         self.shots = {}
         self.log = ""
         self.error = None
+        self.ra_states = None  # a "retroarch" case's stand-in state folder
+        self.driver = None  # a "driver" case's (ok, what): the module alone against the app
+        self.core = None  # the same for the libretro core (libretro-host), when both are built
 
     def screen(self, shot, name):
         img = self.shots[shot]
@@ -156,6 +159,20 @@ def release_name(code):
     return n[:keep]
 
 
+def header_name(romzip, code):
+    """A game the dumps don't list: its patches folder as paths.c patch_folder names it, from
+    the ROM header's title: "TITLE (CODE)" (the GBA DS widescreen test ROM's "GBADS WIDE (ZWSE)")."""
+    try:
+        with zipfile.ZipFile(romzip) as z:
+            gba = [i for i in z.infolist() if i.filename.lower().endswith(".gba")]
+            head = z.read(gba[0])[0xA0:0xAC] if gba else b""
+    except (OSError, zipfile.BadZipFile):
+        return None
+    title = head.split(b"\0")[0].decode("latin-1").rstrip(" ")
+    name = "%s (%s)" % (title or "GBA", code)
+    return re.sub(r'[:/\\*?"<>|]', "_", name)
+
+
 def patches_on(case):
     """A case's "patch_on": one file name or a list, in the order applied."""
     on = case.get("patch_on") or []
@@ -173,11 +190,36 @@ def run_app(case, args, workdir):
         return r
     statedir = os.path.join(workdir, "state")
     os.makedirs(statedir)
+    # "state_files" {a name in the state folder: a fixture under states/, or "text:..." for its content}:
+    # what an earlier play left there (the auto state and its ".colours" note, GB-6: the resume logic;
+    # an earlier version's logo in logos/, GEN-24)
+    for name, spec in case.get("state_files", {}).items():
+        dst = os.path.join(statedir, name)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)  # (a name in a folder of it: logos/CODE.png, GEN-24)
+        if spec.startswith("text:"):
+            with open(dst, "w") as f:
+                f.write(spec[5:])
+        else:
+            src = os.path.join(args.fixtures, "states", spec)
+            if not os.path.exists(src):
+                r.error = "missing state fixture states/%s" % spec
+                return r
+            shutil.copy(src, dst)  # (a copy: GBA DS saves over it on leaving)
     # the ROM in a folder of the case's own: the game writes its battery save
     # beside it, so nothing lands in the fixtures and every run starts clean
     romdir = os.path.join(workdir, "rom")
     os.makedirs(romdir)
     os.symlink(rom, os.path.join(romdir, case["rom"] + ".zip"))
+    # "rom_files" {a file name in the game list's folder: a ROM fixture's name}: other ROMs listed beside it
+    for name, other in case.get("rom_files", {}).items():
+        src = os.path.join(args.fixtures, "roms", other + ".zip")
+        if not os.path.exists(src):
+            r.error = "missing ROM fixture roms/%s.zip" % other
+            return r
+        r.error = dump_error(dict(case, rom=other), src)
+        if r.error:
+            return r
+        os.symlink(src, os.path.join(romdir, name))
     if case.get("patch"):  # a patch file beside the ROM (GEN-9), from the fixtures' patches/
         pf = os.path.join(args.fixtures, "patches", case["patch"])
         if not os.path.exists(pf):
@@ -189,7 +231,7 @@ def run_app(case, args, workdir):
     # a list: the ones on, in the order they're applied)
     patchdir = os.path.join(workdir, "patches")
     if case.get("patch_folder") or case.get("patch_on") or "patch_separate" in case:
-        name = release_name(case["rom"][:4])
+        name = release_name(case["rom"][:4]) or header_name(rom, case["rom"][:4])
         if not name:
             r.error = "no release name for %s (src/dumps_data.h)" % case["rom"][:4]
             return r
@@ -207,6 +249,87 @@ def run_app(case, args, workdir):
             sep = 1 if case.get("patch_separate", True) else 0
             with open(os.path.join(statedir, case["rom"] + ".patches"), "w") as f:
                 f.write("".join("on %s\n" % p for p in patches_on(case)) + "separate_save %d\nseparate_states %d\n" % (sep, sep))
+    # GEN-11: "logo_folder" {name there: fixture under logos/}, the folder
+    # given as --logo_folder (named as a scraper would, to test the lookup);
+    # "own_logo": a fixture under logos/, put as <asset_dir>/logos/CODE.<ext>
+    extra = []
+    if case.get("logo_folder"):
+        lf = os.path.join(workdir, "scraped")
+        os.makedirs(lf)
+        for name, f in case["logo_folder"].items():
+            src = os.path.join(args.fixtures, "logos", f)
+            if not os.path.exists(src):
+                r.error = "missing logo fixture logos/%s" % f
+                return r
+            os.symlink(src, os.path.join(lf, name))
+        extra.append("--logo_folder=" + lf)
+    if case.get("own_logo"):
+        src = os.path.join(args.fixtures, "logos", case["own_logo"])
+        if not os.path.exists(src):
+            r.error = "missing logo fixture logos/%s" % case["own_logo"]
+            return r
+        ad = os.path.join(workdir, "assets")
+        os.makedirs(os.path.join(ad, "logos"))
+        os.symlink(src, os.path.join(ad, "logos", case["rom"][:4] + os.path.splitext(src)[1]))
+        extra.append("--asset_dir=" + ad)
+    # GEN-13: "retroarch" {"cfg": retroarch.cfg's text ("{states}": its state
+    # folder; default: savestate_directory = that folder), "states": {a name in
+    # that folder ("mGBA/AWRE.state3"): a fixture under states/, the last one
+    # listed the newest}}: a stand-in RetroArch, slots shared with it
+    if "retroarch" in case:
+        ra = case["retroarch"]
+        sd = os.path.join(workdir, "retroarch", "states")
+        os.makedirs(sd)
+        cfgfile = os.path.join(workdir, "retroarch", "retroarch.cfg")
+        with open(cfgfile, "w") as f:
+            f.write(ra.get("cfg", 'savestate_directory = "{states}"\n').replace("{states}", sd))
+        names = list(ra.get("states", {}).items())
+        for i, (name, fx) in enumerate(names):
+            src = os.path.join(args.fixtures, "states", fx)
+            if not os.path.exists(src):
+                r.error = "missing state fixture states/%s" % fx
+                return r
+            dst = os.path.join(sd, name)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy(src, dst)  # (a copy: GBA DS may save over it)
+            # (in order, a minute apart, from noon UTC on Jan 1, 2020: slot
+            # labels show the same date on any machine, in any time zone)
+            t = 1577880000 + 60 * i
+            os.utime(dst, (t, t))
+        r.ra_states = sd
+        extra += ["--retroarch_cfg=" + cfgfile, "--state_folder=retroarch"]
+    # GEN-15: "bios": a fixture under bios/, put as <asset_dir>/bios/gba_bios.bin
+    # (the player's own GBA BIOS; the case's "config" {"gba_bios": 1} switches it on)
+    if case.get("bios"):
+        src = os.path.join(args.fixtures, "bios", case["bios"])
+        if not os.path.exists(src):
+            r.error = "missing bios fixture bios/%s" % case["bios"]
+            return r
+        ad = os.path.join(workdir, "assets")
+        os.makedirs(os.path.join(ad, "bios"), exist_ok=True)
+        os.symlink(src, os.path.join(ad, "bios", "gba_bios.bin"))
+        if "--asset_dir=" + ad not in extra:
+            extra.append("--asset_dir=" + ad)
+    # GEN-17: "cheat_files" {name there: fixture under cheats/}, put in
+    # <asset_dir>/cheats/ (a file is matched to its ROM by name, and the case's
+    # ROM is named by its code: "BFZE (USA) (Code Breaker).cht")
+    if case.get("cheat_files"):
+        ad = os.path.join(workdir, "assets")
+        os.makedirs(os.path.join(ad, "cheats"), exist_ok=True)
+        for name, f in case["cheat_files"].items():
+            src = os.path.join(args.fixtures, "cheats", f)
+            if not os.path.exists(src):
+                r.error = "missing cheat fixture cheats/%s" % f
+                return r
+            shutil.copy(src, os.path.join(ad, "cheats", name))
+        if "--asset_dir=" + ad not in extra:
+            extra.append("--asset_dir=" + ad)
+    # (a libretro_cheats case downloads into <asset_dir>/cheats/libretro/: its own, never the app's folder)
+    if case.get("libretro_cheats"):
+        ad = os.path.join(workdir, "assets")
+        os.makedirs(ad, exist_ok=True)
+        if "--asset_dir=" + ad not in extra:
+            extra.append("--asset_dir=" + ad)
     if case.get("save"):
         sav = os.path.join(args.fixtures, "saves", case["save"])
         if not os.path.exists(sav):
@@ -235,7 +358,7 @@ def run_app(case, args, workdir):
             f.write("%d %s\n" % (frame, what))
     # (the start-up hint is timed in real seconds: off, so the pictures are exact;
     # overlays off, so the goldens are the games' pictures alone: a case can turn them on)
-    cmd = [args.bin, "--state-dir=" + statedir, "--input-script=" + script, "--quick_bar_hint=0", "--overlays=off", "--patch_dir=" + patchdir]
+    cmd = [args.bin, "--state-dir=" + statedir, "--input-script=" + script, "--quick_bar_hint=0", "--overlays=off", "--patch_dir=" + patchdir] + extra
     for k, v in case.get("config", {}).items():
         cmd.append("--%s=%s" % (k, v))
     if case.get("state"):
@@ -253,11 +376,41 @@ def run_app(case, args, workdir):
     # its shadow, a dimmed map) came out a shade apart from one CPU or Mesa to
     # another, so goldens made on a session's container failed on GitHub's runners
     env = dict(os.environ, SDL_VIDEODRIVER="offscreen", SDL_AUDIODRIVER="dummy", SDL_RENDER_DRIVER="software",
-               GBADS_WINDOW="%dx%d" % (SCREEN_W, SCREEN_H * 2), GBADS_SYNC="1", GBADS_DEBUG="1")
+               GBADS_WINDOW="%dx%d" % (SCREEN_W, SCREEN_H * 2), GBADS_SYNC="1", GBADS_DEBUG="1",
+               GBADS_RTC_FIXED="1794934800",
+               # the cartridge clock above is 17:00 UTC; mGBA shows it in the machine's
+               # time zone, so a game that draws its clock (Boktai's, BT-8) read 12:00 on
+               # a session's container (New York) and 17:00 on GitHub's UTC runners: the
+               # zone is pinned (POSIX "EST5": five hours behind, no DST, no tzdata needed)
+               TZ="EST5",
+               # the first-run language question (issue #92, GEN-18) is never asked unless a case
+               # asks for it (a release version's build would ask it in every fresh state folder)
+               GBADS_LANG_ASK="0")
     if not args.paced:
         # (as fast as it goes, drawing only the frames a screenshot or a
         # touch needs: the same pictures, in under half the time)
         env.update(GBADS_NOPACE="1", GBADS_DRAW_SHOTS_ONLY="1")
+    # WS-6: the widescreen patches' list and files from the repo's own widescreen/ folder, served
+    # here, for a case with "widescreen_list": true; for every other case an address nothing
+    # answers, so no case reaches GitHub (its list would change what a Patches menu shows)
+    env["GBADS_WIDE_URL"] = widescreen_server() if case.get("widescreen_list") else "http://127.0.0.1:9/"
+    # GEN-17: cheats from libretro (src/chtdl.c): the list is the repo's own cheats-index/gba.txt and
+    # the files the fixtures' cheats/libretro/ ones (a case's "libretro_cheats" names the ones it
+    # needs), served here; for every other case an address nothing answers (no case reaches GitHub)
+    if case.get("libretro_cheats"):
+        base = cheats_server(args.fixtures)
+        env["GBADS_CHEATS_INDEX_URL"] = base + "index/gba.txt"
+        env["GBADS_CHEATS_URL"] = base + "files/"
+    else:
+        env["GBADS_CHEATS_INDEX_URL"] = env["GBADS_CHEATS_URL"] = "http://127.0.0.1:9/"
+    env.update({k: str(v) for k, v in case.get("env", {}).items()})  # (a case's own: GBADS_TOGGLE_WAIT...)
+    # "driver": true (or --driver): the app traces its calls into the second-screen module, and
+    # tools/second_driver.c replays them with the module alone (discussion #75): see driver_check
+    driver = (case.get("driver") or args.driver) and case.get("kind") != "library"
+    tracedir = os.path.join(workdir, "trace")
+    if driver:
+        os.makedirs(tracedir)
+        env["GBADS_MODULE_TRACE"] = tracedir
     try:
         p = subprocess.run(cmd, env=env, capture_output=True, text=True, errors="replace", timeout=args.timeout)
         r.log = p.stdout + p.stderr
@@ -272,7 +425,98 @@ def run_app(case, args, workdir):
                 name, p.returncode, ": " + " / ".join(tail) if tail else "")
             return r
         r.shots[name] = Image.open(path).convert("RGB")
+    if driver:
+        env.pop("GBADS_MODULE_TRACE", None)
+        sav = os.path.join(args.fixtures, "saves", case["save"]) if case.get("save") else None
+        r.driver = driver_check(args, rom, tracedir, os.path.join(workdir, "driver"), env, sav)
+        # (the "driver" cases only, whose "core" keys say which the core can play: --driver's others
+        # have none. "core": false, a case the core can't play as the app does: two-screen views, the
+        # toggle...; "pictures", one whose trace it can't make the app's)
+        if core_case(case) and os.path.exists(args.core_bin) and os.path.exists(args.host_bin):
+            r.core = core_check(args, rom, tracedir, os.path.join(workdir, "core"), env, sav, case.get("core") != "pictures")
     return r
+
+
+def driver_check(args, rom, tracedir, outdir, env, save=None):
+    """The module alone against the app: second-driver replays the app's trace; its own trace and
+    every picture it writes (NAME.second: what the second screen shows, NAME.game: the game's
+    picture) must be the app's, byte for byte. (ok, what)"""
+    if not os.path.exists(args.driver_bin):
+        return False, "no %s (make tools)" % os.path.relpath(args.driver_bin, ROOT)
+    try:
+        p = subprocess.run([args.driver_bin, rom, tracedir, outdir] + ([save] if save else []), env=env, capture_output=True, text=True,
+                           errors="replace", timeout=args.timeout)
+    except subprocess.TimeoutExpired:
+        return False, "second-driver timed out"
+    if p.returncode != 0:
+        tail = [l for l in (p.stdout + p.stderr).strip().splitlines() if l.strip()][-2:]
+        return False, "second-driver failed: " + " / ".join(tail)
+    return compare_outputs(tracedir, outdir, "driver", True)
+
+
+def core_case(case):
+    """whether the core is checked on case (CORE)"""
+    return case.get("driver") and case.get("core") is not False
+
+
+def core_check(args, rom, tracedir, outdir, env, save=None, trace=True):
+    """The libretro core against the app (discussion #75): libretro-host plays the app's trace
+    through the core, whose trace and pictures must be the app's as second-driver's are (trace
+    false: the pictures alone). It runs in the case's folder (the trace's parent), where a trace's
+    relative paths point, so the core makes no file in the checkout. (ok, what)"""
+    paths = [os.path.abspath(f) for f in [args.host_bin, args.core_bin, rom, tracedir, outdir] + ([save] if save else [])]
+    with zipfile.ZipFile(rom) as z:  # (a Game Boy game's second screen with nothing to show: the idle grey, GB-3)
+        gb = any(n.lower().endswith((".gb", ".gbc", ".sgb", ".dmg", ".cgb")) for n in z.namelist())
+    try:
+        p = subprocess.run(paths + ["--option", "gbads_background_captures=disabled"] + (["--gb"] if gb else []), cwd=os.path.dirname(paths[3]), env=env,
+                           capture_output=True, text=True, errors="replace", timeout=args.timeout)
+    except subprocess.TimeoutExpired:
+        return False, "libretro-host timed out"
+    if p.returncode != 0:
+        tail = [l for l in (p.stdout + p.stderr).strip().splitlines() if l.strip()][-2:]
+        return False, "libretro-host failed: " + " / ".join(tail)
+    return compare_outputs(tracedir, outdir, "core", trace)
+
+
+def compare_outputs(a, b, who, trace):
+    """b's trace.txt (if trace) and every NAME.second / NAME.game in the app's trace a, byte for byte
+    the app's; who ("driver" or "core") wrote b. (ok, what)"""
+    names = sorted(n for n in os.listdir(a) if n.endswith((".second", ".game")))
+    if not names:
+        return False, "the app's trace has no screenshots"
+    kinds = ["off", "fight", "HUD", "map", "logo"]
+    lines = 0
+    for n in (["trace.txt"] if trace else []) + names:
+        pa, pb = os.path.join(a, n), os.path.join(b, n)
+        if not os.path.exists(pb):
+            return False, "%s wrote no %s" % ("second-driver" if who == "driver" else "the " + who, n)
+        da, db = open(pa, "rb").read(), open(pb, "rb").read()
+        if n == "trace.txt":
+            # (the app sees its QUIT in a frame it has started, so its trace ends "frame_start",
+            # "close"; a core's last frame is whole)
+            if who == "core" and da.endswith(b"\nframe_start\nclose\n"):
+                da = da[:-len(b"frame_start\nclose\n")] + b"close\n"
+            lines = da.count(b"\n")
+        if da == db:
+            continue
+        if n == "trace.txt":
+            la, lb = da.decode(errors="replace").splitlines(), db.decode(errors="replace").splitlines()
+            i = next((i for i in range(min(len(la), len(lb))) if la[i] != lb[i]), min(len(la), len(lb)))
+            return False, "the traces part at line %d: app %r, %s %r" % (
+                i + 1, la[i] if i < len(la) else "(end)", who, lb[i] if i < len(lb) else "(end)")
+        if n.endswith(".second"):
+            ha, hb = struct.unpack("<4i", da[:16]), struct.unpack("<4i", db[:16])
+            if ha != hb:
+                desc = lambda h: "%s%s %dx%d" % (kinds[h[0]] if 0 <= h[0] < 5 else h[0], ", dimmed" if h[1] else "", h[2], h[3])
+                return False, "%s: the app shows %s, the %s %s" % (n, desc(ha), who, desc(hb))
+            off = 16
+        else:
+            off = 8
+        diff = sum(1 for i in range(off, min(len(da), len(db)), 4) if da[i:i + 4] != db[i:i + 4])
+        return False, "%s: %d pixels differ" % (n, diff)
+    if not trace:
+        return True, "%d pictures match" % len(names)
+    return True, "%d pictures and the trace (%d lines) match" % (len(names), lines)
 
 
 def run_logo(case, args, workdir):
@@ -297,8 +541,74 @@ def run_logo(case, args, workdir):
     if "logo: ok" not in r.log or not os.path.exists(path):
         r.error = "logo extraction failed"
         return r
+    if len(case["rom"]) == 4 and "logo print: unlike" in r.log:
+        # (GEN-24: the release's print, from this case's golden, is out of step with the logo)
+        r.error = "logo isn't like its print in src/logo_prints.h: if the logo was meant to change, " \
+                  "update the golden, then run tools/make_logo_prints.py"
     r.shots["logo"] = Image.open(path).convert("RGBA")
     return r
+
+
+_wideServer = None
+_wideLock = __import__("threading").Lock()
+
+
+def widescreen_server():
+    """http://127.0.0.1:PORT/ serving the repo's widescreen/ folder (started once)."""
+    global _wideServer
+    with _wideLock:
+        return _widescreen_server()
+
+
+def _widescreen_server():
+    global _wideServer
+    if _wideServer is None:
+        import functools, http.server, threading
+        class Quiet(http.server.SimpleHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+        handler = functools.partial(Quiet, directory=os.path.join(ROOT, "widescreen"))
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        _wideServer = "http://127.0.0.1:%d/" % srv.server_address[1]
+    return _wideServer
+
+
+_cheatsServer = None
+
+
+def cheats_server(fixtures):
+    """http://127.0.0.1:PORT/ with index/gba.txt (the repo's cheats-index/gba.txt) and
+    files/<path in the list> (the fixture cheats/libretro/<its file name>, else 404),
+    started once."""
+    global _cheatsServer
+    with _wideLock:
+        if _cheatsServer is None:
+            import http.server, threading, urllib.parse
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, *a):
+                    pass
+                def do_GET(self):
+                    path = urllib.parse.unquote(urllib.parse.urlparse(self.path).path)
+                    if path == "/index/gba.txt":
+                        f = os.path.join(ROOT, "cheats-index", "gba.txt")
+                    elif path.startswith("/files/"):
+                        f = os.path.join(fixtures, "cheats", "libretro", os.path.basename(path))
+                    else:
+                        f = None
+                    if not f or not os.path.isfile(f):
+                        self.send_error(404)
+                        return
+                    with open(f, "rb") as fh:
+                        data = fh.read()
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            _cheatsServer = "http://127.0.0.1:%d/" % srv.server_address[1]
+        return _cheatsServer
 
 
 # ------------------------------------------------------------------ checks
@@ -309,6 +619,22 @@ def check(run, chk):
     if t == "log":
         ok = re.search(chk["match"], run.log, re.M) is not None
         return ok, "log %s /%s/" % ("has" if ok else "lacks", chk["match"])
+    if t in ("file", "no_file"):  # a file in a "retroarch" case's state folder: there, starting with "starts"
+        path = os.path.join(run.ra_states or run.dir, chk["path"])
+        if t == "no_file":
+            return not os.path.exists(path), "%s %s" % (chk["path"], "is there" if os.path.exists(path) else "isn't there")
+        if not os.path.exists(path):
+            return False, "no %s" % chk["path"]
+        want = chk.get("starts", "").encode("latin-1")
+        with open(path, "rb") as f:
+            head = f.read(max(len(want), 8))
+        return head.startswith(want), "%s starts %r" % (chk["path"], head)
+    if t == "image_size":  # a picture the app saved (a BMP or PNG: the resume picture, GB-13) has this size
+        path = os.path.join(run.ra_states or run.dir, chk["path"])
+        if not os.path.exists(path):
+            return False, "no %s" % chk["path"]
+        size = Image.open(path).size
+        return list(size) == list(chk["size"]), "%s is %dx%d (need %dx%d)" % (chk["path"], size[0], size[1], chk["size"][0], chk["size"][1])
     if t == "no_log":
         m = re.search(chk["match"], run.log, re.M)
         return m is None, "log has %r" % m.group(0) if m else "log lacks /%s/" % chk["match"]
@@ -355,7 +681,7 @@ def golden_path(args, case, shot):
 
 
 # a failing case's log lines worth printing with it
-LOG_KEYS = ("renderer: ", "ROM: ", "patches: ", "patch ", "load state: ", "game list: ", "osd: ")
+LOG_KEYS = ("renderer: ", "ROM: ", "patches: ", "patch ", "load state: ", "game list: ", "osd: ", "logo: ")
 
 
 def compare_golden(run, args, shot):
@@ -367,11 +693,15 @@ def compare_golden(run, args, shot):
     have = run.shots[shot]
     if want.size != have.size:
         return False, "size %s, golden %s" % (have.size, want.size)
-    if case.get("golden_mask"):  # rects [x0, y0, x1, y1] left out (the app's version number...)
+    # rects [x0, y0, x1, y1] left out (the app's version number...); a fifth item, a shot's name
+    # (or a list of them), keeps the rect to those shots
+    masks = [b for b in case.get("golden_mask", [])
+             if len(b) == 4 or shot in ([b[4]] if isinstance(b[4], str) else b[4])]
+    if masks:
         want, have = want.copy(), have.copy()
-        for box in case["golden_mask"]:
+        for box in masks:
             for im in (want, have):
-                im.paste((0,) * len(im.getbands()), tuple(box))
+                im.paste((0,) * len(im.getbands()), tuple(box[:4]))
     diff = ImageChops.difference(have, want)
     tol = case.get("golden_tol", 0)
     n = sum(1 for p in pixels(diff) if max(p) > tol)
@@ -384,12 +714,37 @@ def compare_golden(run, args, shot):
     return frac <= limit, "%d pixels differ (%.3f%%, allowed %.3f%%%s)" % (n, frac * 100, limit * 100, where)
 
 
+# Cases that draw the ROM's path on screen (Show ROM Path, GEN-21) run in a folder whose name is
+# the same every run: a random temp name moved a letter's descender across a golden mask's edge
+# now and then (cva-us-single-library-strip-4x, aw-rom-path-pause-4x on f50143b). Those cases:
+# a show_rom_path in their config, or "fixed_dir": true (a case that switches it on in Settings).
+FIXED_ROOT = os.path.join(tempfile.gettempdir(), "gbads-regress-fixed")
+
+
+def fixed_dir(case):
+    return bool(case.get("fixed_dir")) or str(case.get("config", {}).get("show_rom_path", 0)) not in ("0", "")
+
+
+def case_workdir(case, args):
+    if not fixed_dir(case):
+        return tempfile.mkdtemp(prefix=case["id"] + "-", dir=args.work)
+    d = os.path.join(FIXED_ROOT, case["id"])  # (case ids are unique, so cases running together never share it)
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    args.fixed_dirs.append(d)
+    return d
+
+
 def evaluate(case, args):
-    workdir = tempfile.mkdtemp(prefix=case["id"] + "-", dir=args.work)
+    workdir = case_workdir(case, args)
     t0 = time.time()
     run = run_logo(case, args, workdir) if case.get("kind") == "logo" else run_app(case, args, workdir)
     res = {"case": case, "dir": workdir, "secs": 0, "checks": [], "goldens": [], "error": run.error}
     if not run.error:
+        if run.driver:
+            res["checks"].append(("MODULE", "the module alone (second-driver) matches the app", run.driver[0], run.driver[1]))
+        if run.core:
+            res["checks"].append(("CORE", "the libretro core (libretro-host) matches the app", run.core[0], run.core[1]))
         for chk in case.get("checks", []):
             try:
                 ok, what = check(run, chk)
@@ -459,12 +814,43 @@ figure{display:inline-block;margin:4px}small{font-weight:normal;color:#666}</sty
     open(os.path.join(outdir, "index.html"), "w").write(page)
 
 
+def toggle_lint(cases):
+    """GEN-14: a case that turns the toggle on needs its game's rules file to say what the toggle does
+    (a Toggle row that isn't `none`), and every Toggle row says `pages`, `views` or `none`."""
+    bad, seen = [], {}
+    for c in cases:
+        slug = c["slug"]
+        if slug not in seen:
+            f = os.path.join(ROOT, "docs", "games", slug + ".md")
+            row = None
+            if os.path.exists(f):
+                for line in open(f, encoding="utf-8"):
+                    if line.startswith("| Toggle |"):
+                        row = line.split("|")[2].strip()
+                        break
+            seen[slug] = row
+            if row is not None and not row.lstrip("`").startswith(("pages", "views", "none")):
+                bad.append("%s.md: the Toggle row starts with `pages`, `views` or `none`, not %r" % (slug, row[:30]))
+        row = seen[slug]
+        if (c.get("config") or {}).get("toggle") == "1" and (row is None or row.lstrip("`").startswith("none")):
+            bad.append("%s: turns the toggle on, but %s.md has no Toggle row saying what it does" % (c["id"], slug))
+    return sorted(set(bad))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("only", nargs="*", help="game slugs, case ids or globs")
     ap.add_argument("--fixtures", default=os.environ.get("GBADS_TESTS", os.path.join(os.path.dirname(ROOT), "gba-ds-tests")))
     ap.add_argument("--bin", default=os.path.join(ROOT, "build", "host", "gba-ds"))
     ap.add_argument("--harness", default=os.path.join(ROOT, "build", "host", "harness"))
+    ap.add_argument("--driver", action="store_true",
+                    help="every case also checks the module alone against the app (as \"driver\": true cases do)")
+    ap.add_argument("--driver-bin", default=os.path.join(ROOT, "build", "host", "second-driver"))
+    ap.add_argument("--core-bin", default=os.path.join(ROOT, "build", "host", "gba_ds_libretro.so"),
+                    help="the libretro core, checked against the app on the driver cases with --host-bin (when both are built)")
+    ap.add_argument("--host-bin", default=os.path.join(ROOT, "build", "host", "libretro-host"))
+    ap.add_argument("--core-cases", action="store_true",
+                    help="list the selected cases the core is checked on, if any (CI builds it only for them), and stop")
     ap.add_argument("--report", default=os.path.join(ROOT, "build", "regress"))
     ap.add_argument("--update", action="store_true", help="save the current pictures as the goldens")
     ap.add_argument("--list", action="store_true")
@@ -505,12 +891,19 @@ def main():
                 return
             args.only = (args.only or []) + slugs
     cases = load_cases(args.only)
+    bad = toggle_lint(cases)
+    if bad:
+        print("Toggle lint (GEN-14):")
+        for b in bad:
+            print("  " + b)
+        sys.exit(1)
     if args.shard:
         i, n = (int(v) for v in args.shard.split("/"))
         # (dealt round-robin by game then case, so each share gets a mix of slow and quick games)
         cases = sorted(cases, key=lambda c: (c["slug"], c["id"]))[i - 1::n]
         if not cases:
-            print("Nothing in share %d of %d." % (i, n))
+            if not args.core_cases:
+                print("Nothing in share %d of %d." % (i, n))
             return
     if args.prune:
         want = set()
@@ -566,10 +959,17 @@ def main():
         return
     if not cases:
         sys.exit("no cases match %s" % " ".join(args.only))
+    if args.core_cases:
+        ids = [c["id"] for c in cases if core_case(c)]
+        if ids:
+            print("\n".join(ids))
+        return
     if args.fixture_paths:
         need = set()
         for c in cases:
             need.add("roms/%s.zip" % c["rom"])
+            for other in c.get("rom_files", {}).values():
+                need.add("roms/%s.zip" % other)
             need.add("golden/%s/%s/" % (c["slug"], c["id"]))
             if c.get("state"):
                 need.add("states/" + c["state"])
@@ -577,9 +977,22 @@ def main():
                 need.add("saves/" + c["save"])
             for f in ([c["patch"]] if c.get("patch") else []) + c.get("patch_folder", []) + patches_on(c):
                 need.add("patches/" + f)
+            for f in list(c.get("logo_folder", {}).values()) + ([c["own_logo"]] if c.get("own_logo") else []):
+                need.add("logos/" + f)
             for _, keys in c.get("input", []):
                 if keys.startswith("LOAD:"):
                     need.add("states/" + keys[5:])
+            for fx in c.get("retroarch", {}).get("states", {}).values():  # (GEN-13's stand-in RetroArch folder)
+                need.add("states/" + fx)
+            if c.get("bios"):  # (GEN-15's player-supplied GBA BIOS)
+                need.add("bios/" + c["bios"])
+            for f in c.get("cheat_files", {}).values():  # (GEN-17's cheat files)
+                need.add("cheats/" + f)
+            for f in c.get("libretro_cheats") or []:  # (GEN-17's stand-in for libretro's files)
+                need.add("cheats/libretro/" + f)
+            for f in c.get("state_files", {}).values():  # (an earlier play's auto state: GB-6's resume note)
+                if not f.startswith("text:"):
+                    need.add("states/" + f)
         print("\n".join(sorted(need)))
         return
     if args.list:
@@ -595,6 +1008,7 @@ def main():
     if not os.path.isdir(os.path.join(args.fixtures, "roms")):
         sys.exit("fixtures not found at %s (clone kyannon/gba-ds-tests there, or pass --fixtures / set GBADS_TESTS)" % args.fixtures)
     args.work = tempfile.mkdtemp(prefix="gbads-regress-")
+    args.fixed_dirs = []
     with ThreadPoolExecutor(max_workers=args.j) as pool:
         results = list(pool.map(lambda c: evaluate(c, args), cases))
     write_report(results, args.report)
@@ -621,6 +1035,8 @@ def main():
                 if line.startswith(LOG_KEYS):
                     print("       log: %s" % line[:240])
     shutil.rmtree(args.work, ignore_errors=True)
+    for d in args.fixed_dirs:
+        shutil.rmtree(d, ignore_errors=True)
     print("\n%d of %d cases pass%s. Report: %s" % (len(results) - len(fails), len(results),
           " (goldens approved)" if args.update else "", os.path.join(args.report, "index.html")))
     sys.exit(1 if fails else 0)

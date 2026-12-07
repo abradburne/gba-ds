@@ -4,7 +4,8 @@ full-screen title picture rather than drawn on a layer of their own.
 
     GBADS_LOGO_DEBUG=1 build/host/harness THPS2.gba out logo.txt   # 'logo logo'
     (writes out/logo.png.fg.png: the exact title frame GBA DS renders)
-    tools/make_logo_masks.py THPS2=THPS2-frame.png [SK8=SK8-frame.png] [THPS3=...] [AMW=...]
+    tools/make_logo_masks.py THPS2=THPS2-frame.png [SK8=SK8-frame.png] [THPS3=...] [AMW=...] [SAR=...] [CBJ=...]
+    tools/make_logo_masks.py MPTE=T_L1.png ...  (Mario Power Tennis: BG1 alone, see mpt)
 
 Masks not named on the command line are kept as they are in
 src/logo_masks.c, so one can be redone without the other games' ROMs.
@@ -432,12 +433,286 @@ def er(a):
     return ndimage.binary_dilation(m, iterations=1)
 
 
+def _mvdk_cut(a, below):
+    """The lettering of Mario vs. Donkey Kong's title: its sky (light blue
+    and white, with its stars and white band; the band's blue stripes)
+    cleared from the frame's edges; of what's left, anything touching an
+    edge (Mario's and Donkey Kong's faces in the corners, Japan's top
+    stripe) or from row `below` down goes, and specks under 40 pixels
+    (the TM); then the greys and whites left outside the black outline."""
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    sky = ((a.min(axis=2) >= 0x90) & (b >= r - 8)) | ((b >= 0xC0) & (r < 0x80) & (g >= 0x90))
+    lab, _ = ndimage.label(sky)
+    edge = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    logo = ~np.isin(lab, list(edge))
+    logo[below:] = False
+    lab2, n = ndimage.label(logo)
+    border = set(np.unique(np.concatenate([lab2[0], lab2[-1], lab2[:, 0], lab2[:, -1]]))) - {0}
+    sizes = ndimage.sum(logo, lab2, range(1, n + 1))
+    keep = np.isin(lab2, [i + 1 for i, s in enumerate(sizes) if s >= 40 and (i + 1) not in border])
+    # the greys and whites outside the black outline (where it blends into
+    # the sky, Japan's white rim round マリオ), peeled off the edge until
+    # the black is the edge all round
+    grey = (a.min(axis=2) >= 0x30) & (a.max(axis=2) - a.min(axis=2) < 48)
+    for _ in range(12):
+        peel = grey & keep & ~ndimage.binary_erosion(keep, border_value=0)
+        if not peel.any():
+            break
+        keep &= ~peel
+    return keep
+
+
+def mvdk(a):
+    """Mario vs. Donkey Kong (USA, Europe: the same title): MARIO, vs. and
+    DONKEY KONG with their black shadows and outlines, without the sky,
+    the faces, the TM, PRESS START or the copyright line (rows 146 on)."""
+    return _mvdk_cut(a, 146)
+
+
+def mvdk_jpn(a):
+    """Mario vs. Donkey Kong (Japan): its katakana lettering and vs.
+    burst, without the black MARIO vs. DONKEYKONG line under it (rows 88
+    on: unreadable on the second screen's dark), the sky, the stripes,
+    PRESS START, the Mini-Marios or the copyright line."""
+    return _mvdk_cut(a, 88)
+
+
+def bgd(a):
+    """Baldur's Gate: Dark Alliance (USA, Europe: the same title picture):
+    FORGOTTEN REALMS on its plaque, Baldur's Gate, the red crescent and
+    DARK ALLIANCE, painted into the title's parchment map with soft edges
+    that no colour rule follows. The outline is a stencil,
+    tools/logo_stencils/bgd.png: the owner's full-size logo artwork's
+    silhouette (1312x592, Nov 15, 2026), each part scaled and placed on
+    the title's lettering on its own, as the game draws them a little
+    apart (frame x = tx + sx * artwork x, y = ty + sy * artwork y): the
+    plaque 0.1670 x 0.1667 at 9.92, 7.50 (its box measured: the frame,
+    its outer border and the ornament); Baldur's Gate 0.1641 x 0.1757 at
+    5.61, 4.05; the crescent with DARK 0.1251 x 0.1341 at 35.09, 12.43;
+    ALLIANCE 0.1278 x 0.1369 at 38.51, 11.58 (the last three where their
+    edges best follow the title's). A pixel is in where the artwork
+    covers 30% of it or more, so the letters' dark rims and the
+    crescent's red edge come along; the TMs aren't in the artwork and
+    are left out. Only its outline is used; the pixels are the title's."""
+    return np.asarray(Image.open(os.path.join(ROOT, "tools", "logo_stencils", "bgd.png")).convert("L")) > 127
+
+
+def rs(a):
+    """Rebelstar: Tactical Command (USA, Europe: the same title picture): rebelstar, the star and TACTICAL
+    COMMAND, painted into the title picture over a planet and space with
+    the same greys and dark outlines, so no rule on colours cuts them out.
+    The outline is a stencil instead, tools/logo_stencils/rs.png: the
+    silhouette of the owner's copy of the logo (its transparency), scaled
+    to 0.21 of its size with its top left at 7.5, 10.5 (where it best
+    matches the title's lettering, a correlation of 0.90 over the stencil:
+    found by search). Only its outline is used; the pixels are the
+    title's. Not the TM or Press START."""
+    st = np.asarray(Image.open(os.path.join(ROOT, "tools", "logo_stencils", "rs.png")).convert("L")) >= 128
+    ss, x0, y0, scale = 4, 7.5, 10.5, 0.21
+    sw, sh = int(round(st.shape[1] * scale * ss)), int(round(st.shape[0] * scale * ss))
+    big = np.zeros((H * ss, W * ss))
+    ox, oy = int(round(x0 * ss)), int(round(y0 * ss))
+    sm = np.asarray(Image.fromarray(st.astype(np.uint8) * 255).resize((sw, sh), Image.BILINEAR)) / 255
+    hh, ww = min(sh, H * ss - oy), min(sw, W * ss - ox)
+    big[oy:oy + hh, ox:ox + ww] = sm[:hh, :ww]
+    return big.reshape(H, ss, W, ss).mean(axis=(1, 3)) >= 0.5
+
+
+def sar(a):
+    """Shantae Advance: Risky Revolution: the lettering, its red swoosh and "Risky Revolution!" over
+    the title's purple gradient, all one layer with the menu and copyright from row 114 (the
+    "y" of "Risky" reaches row 113). The gradient is the colours on the frame's sides and top above
+    that row: what they reach from the edges is out (its 26 shades are too many for edgeClear)."""
+    top = a[:114]
+    key = lambda p: (p[..., 0] << 16) | (p[..., 1] << 8) | p[..., 2]
+    sides = np.concatenate([key(top[:, :2]).ravel(), key(top[:, -2:]).ravel(), key(top[0]).ravel()])
+    bgc = np.isin(key(a), np.unique(sides))
+    bgc[114:] = True
+    lab, _ = ndimage.label(bgc)
+    edge = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    return ~np.isin(lab, list(edge))
+
+
+
+def _cbj(a, xmax, ymax, cut, jpn):
+    """Car Battler Joe's lettering and badge, painted into one title picture with Joe: what the
+    title's light background (and, in Japan, not the yellow burst behind 激闘!) reaches from the
+    frame's edges is out, so is everything right of xmax and below ymax, and Joe's fist where it
+    reaches the badge's top right corner (the polygon `cut`); the largest part, holes filled."""
+    from PIL import ImageDraw
+    luma = 0.3 * a[..., 0] + 0.59 * a[..., 1] + 0.11 * a[..., 2]
+    bgc = luma >= 170
+    if jpn:
+        bgc &= ~((a[..., 0] > 240) & (a[..., 1] > 240) & (a[..., 2] < 80))
+    poly = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(poly).polygon(cut, fill=255)
+    cutm = np.asarray(poly) > 0
+    bgc = bgc | cutm
+    bgc[:, xmax:] = True
+    bgc[ymax:] = True
+    logo = _from_edges(bgc) & ~cutm
+    return ndimage.binary_fill_holes(largest(logo))
+
+
+def cbj(a):
+    """Car Battler Joe (USA): CAR BATTLER JOE and its badge."""
+    return _cbj(a, 138, 100, [(118, 0), (160, 0), (160, 40), (134, 32), (124, 16)], False)
+
+
+def cbj_jpn(a):
+    """Gekitou! Car Battler Go!! (Japan): 激闘! カーバトラー GO!! and its badge, down to its tip."""
+    return _cbj(a, 135, 131, [(112, 0), (160, 0), (160, 45), (126, 40), (117, 32), (113, 17)], True)
+
+CRV_ARM = [(216, 91), (224, 84), (230.5, 80), (232.5, 82.5), (218, 97), (214.5, 94.5)]
+
+
+def crv(a):
+    """Cruis'n Velocity (USA, Europe): Cruis'n and VELOCITY over the title's grey and light
+    burst. What those reach from the edges is out, then the pale glow and grey shadow along the
+    script's strokes are peeled off, so it ends on its own yellow and orange; the Y's white arm stays."""
+    from PIL import ImageDraw
+    mx, mn = a.max(axis=2), a.min(axis=2)
+    sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1), 0)
+    luma = 0.3 * a[..., 0] + 0.59 * a[..., 1] + 0.11 * a[..., 2]
+    rows = np.mgrid[0:H, 0:W][0]
+    poly = Image.new("L", (W, H), 0)
+    ImageDraw.Draw(poly).polygon(CRV_ARM, fill=255)
+    arm = np.asarray(poly) > 0
+    arm_px = arm & ((luma >= 200) | (luma < 100) | (sat > 0.15))
+    bgc = (sat < 0.18) & (luma >= 112) & ~arm_px
+    bgc[118:] = True
+    lab, _ = ndimage.label(bgc)
+    edge = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    reached = np.isin(lab, list(edge))
+    logo = ~reached
+    shut, n = ndimage.label(bgc & ~reached)
+    for i, size in enumerate(ndimage.sum(bgc & ~reached, shut, range(1, n + 1))):
+        if size >= 50:
+            logo[shut == i + 1] = False
+    logo[118:] = False
+    logo = comps(logo, 30)
+    # the glow and shadow: pale or grey pixels by a yellow / orange stroke, and dark grey ones above and below the letters
+    neutral = (mx - mn) <= 28
+    warm = (sat >= 0.55) & (luma >= 100) & (a[..., 0] >= 200)
+    strong = (sat >= 0.55) & (luma >= 55)
+    near = ndimage.distance_transform_edt(~warm) <= 4
+    glow = ((~strong & (luma >= 130)) | (neutral & (luma >= 34) & (luma < 130))) & near
+    dark = neutral & (luma >= 34) & (luma < 100) & ((rows < 72) | (rows >= 104))
+    bar = neutral & (luma >= 34) & (luma < 200) & (rows >= 105)
+    peelable = (glow | dark | bar) & ~ndimage.binary_dilation(arm, iterations=1)
+    # small pale pieces shut in by the strokes (the o's counter) are background
+    lab, n = ndimage.label(~strong & (luma >= 130) & logo & ~arm)
+    for i in range(1, n + 1):
+        piece = lab == i
+        if piece.sum() <= 30 and (ndimage.distance_transform_edt(~warm)[piece] <= 1.5).mean() >= 0.8:
+            logo[piece] = False
+    four = ndimage.generate_binary_structure(2, 1)
+    for _ in range(7):
+        peel = ndimage.binary_dilation(~logo, structure=four) & logo & peelable
+        if not peel.any():
+            break
+        logo &= ~peel
+    # no spurs: a pixel with fewer than two 4-neighbours goes, twice
+    for _ in range(2):
+        nb = ndimage.convolve(logo.astype(int), np.array([[0, 1, 0], [1, 0, 1], [0, 1, 0]]), mode="constant")
+        logo &= nb >= 2
+    # the base bar: its three rows over the orange line (silver dashes and all) are the title's own,
+    # the grey shadow under the line is not
+    orange = (a[..., 0] >= 200) & (a[..., 1] >= 80) & (a[..., 1] <= 140) & (a[..., 2] <= 90)
+    line = 105 + int(orange[105:118].sum(axis=1).argmax())
+    ends = np.nonzero(orange[line])[0]
+    logo[line - 3:line, ends.min():ends.max() + 2] = True
+    logo[line + 1:] = False
+    return comps(logo, 30)
+
+
+def m12(a):
+    """MOTHER 1+2 (Japan; the English translation's title is the same): the
+    MOTHER 1+2 lettering with its globe and (R), painted into the title's
+    red with it (one layer): every pixel but the red and its darker edge
+    (DE2908, BD2108), down to row 60 (not the copyright line); the red
+    inside the R, the (R) and between the letters goes too, and specks
+    under 16 pixels."""
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    red = np.zeros(r.shape, bool)
+    for c in ((0xDE, 0x29, 0x08), (0xBD, 0x21, 0x08)):
+        red |= (abs(r - c[0]) + abs(g - c[1]) + abs(b - c[2])) < 20
+    keep = ~red & ~(r > g + 40)
+    keep[60:] = False
+    return comps(keep, 16)
+
+
+def _mmbn4(a, below):
+    """Mega Man Battle Network 4 (USA, Europe): the lettering on the title's
+    streaked backdrop, the same layer. The backdrop's colours are the ones at
+    the picture's edges and from row `below` down (under the lettering);
+    reached from the edges through them, they're clear, the lettering's own
+    outline (colours the backdrop doesn't have) stopping them. The shine
+    running over the lettering stays inside it."""
+    k = (a[..., 0] << 16) | (a[..., 1] << 8) | a[..., 2]
+    ref = np.zeros(k.shape, bool)
+    ref[below:, :] = True
+    ref[:, :4] = ref[:, -4:] = ref[:3, :] = True
+    bg = np.isin(k, np.unique(k[ref]))
+    m = _from_edges(bg)
+    # the backdrop closed in by the lettering (Europe's, between NETWORK
+    # and the 4): patches of its colours of 8 pixels or more
+    lab, n = ndimage.label(m & bg)
+    sizes = ndimage.sum(m & bg, lab, range(1, n + 1))
+    return m & ~np.isin(lab, [i + 1 for i, sz in enumerate(sizes) if sz >= 8])
+
+
+def mmbn4_usa(a):
+    """Mega Man Battle Network 4: Red Sun and Blue Moon (USA)."""
+    return _mmbn4(a, 118)
+
+
+def mmbn4_eur(a):
+    """Mega Man Battle Network 4: Red Sun and Blue Moon (Europe: the
+    lettering laid out its own way, the TM at its top right)."""
+    return _mmbn4(a, 125)
+
+
+def mmbn4_jpn(a):
+    """Rockman EXE 4: Tournament Red Sun and Blue Moon (Japan): the lettering
+    with the emblem's ring behind it, on a gradient (one colour a row, two
+    where it turns): a pixel is backdrop when its colour is one of the
+    picture's edge columns' within two rows of it."""
+    k = (a[..., 0] << 16) | (a[..., 1] << 8) | a[..., 2]
+    bg = np.zeros(k.shape, bool)
+    cols = list(range(4)) + list(range(W - 4, W))
+    for y in range(H):
+        bg[y] = np.isin(k[y], np.unique(k[max(0, y - 2):y + 3][:, cols]))
+    return _from_edges(bg)
+
+
+def mpt(a):
+    """Mario Power Tennis (all three releases: MPTE, MPTP, MPTJ): the title's
+    lettering is painted into its whole picture (BG2), the sky (BG1) laid
+    over it with a hole where the lettering is. Its frame is BG1 alone (the
+    harness's `layershot`: T_L1.png, magenta where BG1 has nothing): the
+    lettering is the magenta in the rows the sky covers, its specks dropped
+    (the TM is BG1's own)."""
+    hole = (a[..., 0] == 255) & (a[..., 1] == 0) & (a[..., 2] == 255)
+    rows = np.nonzero((~hole).any(axis=1))[0]
+    m = np.zeros(hole.shape, bool)
+    m[:rows.max() + 1] = hole[:rows.max() + 1]
+    lab, n = ndimage.label(m)
+    sizes = ndimage.sum(m, lab, range(1, n + 1))
+    return np.isin(lab, [i + 1 for i, s in enumerate(sizes) if s >= 20])
+
+
 MASKS = (("THPS2", thps2), ("SK8", sk8), ("THPS3", thps3), ("DBZ", dbz),
          ("GS2E", gs2), ("GS2D", gs2_dial), ("GS2F", gs2_dial), ("GS2I", gs2), ("GS2S", gs2_dial),
          ("GS2J", gs2), ("CNK", cnk), ("CNKJ", cnk_jpn),
          ("DBZ2", dbz2), ("DBZ2J", dbz2_jpn), ("BF", bf),
          ("VR3", vr3), ("VR3J", vr3), ("GT3", gt3), ("GT3J", gt3_jpn),
-         ("NFO", nfo), ("NFOP", nfo_eur), ("AMW", amw), ("ER", er))
+         ("NFO", nfo), ("NFOP", nfo_eur), ("AMW", amw), ("ER", er),
+         ("MVDK", mvdk), ("MVDKJ", mvdk_jpn), ("BGD", bgd), ("RS", rs), ("SAR", sar), ("CRV", crv),
+         ("M12", m12), ("CBJ", cbj), ("CBJJ", cbj_jpn),
+         ("MMBN4WE", mmbn4_usa), ("MMBN4BE", mmbn4_usa), ("MMBN4WP", mmbn4_eur), ("MMBN4BP", mmbn4_eur),
+         ("MMBN4WJ", mmbn4_jpn), ("MMBN4BJ", mmbn4_jpn),
+         ("MPTE", mpt), ("MPTP", mpt), ("MPTJ", mpt))
 
 
 def runs(mask):

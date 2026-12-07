@@ -229,6 +229,7 @@
   },
   {
    "id": "aw-us-co-screen",
+   "driver": true,
    "rom": "AWRE",
    "state": "advance-wars/us-co-screen.ss",
    "desc": "the CO dossier open on army 2's turn in a two-player Versus game: the logo (AW-4's known limitation: a later army's turn is taken for the computer's)",
@@ -349,6 +350,8 @@
   },
   {
    "id": "aw-us-exit-map",
+   "driver": true,
+   "core": false,
    "rom": "AWRE",
    "state": "advance-wars/us-cursor-empty.ss",
    "desc": "the Battle Intel taken, then a map quit (Options > Exit Map) to the mode menu (a player's bug report)",
@@ -1211,6 +1214,1239 @@
      "color": "182438",
      "frac": 0.97
     }
+   ]
+  },
+  {
+   "id": "aw-us-retroarch-resume",
+   "rom": "AWRE",
+   "desc": "save states shared with RetroArch: GBA DS resumes from RetroArch's automatic state, saved by its mGBA core (compressed, as RetroArch saves it): the game as it was there",
+   "rules": [
+    "GEN-13"
+   ],
+   "config": {
+    "auto_load": 1
+   },
+   "retroarch": {
+    "states": {
+     "mGBA/AWRE.state.auto": "advance-wars/us-retroarch-mgba.state"
+    }
+   },
+   "shots": {
+    "resumed": 60
+   },
+   "checks": [
+    {
+     "type": "log",
+     "match": "load state: .*AWRE\\.state\\.auto: loaded \\(RetroArch's, saved by RetroArch\\)",
+     "rule": "GEN-13",
+     "what": "resumed from RetroArch's automatic state"
+    }
+   ]
+  },
+  {
+   "id": "aw-us-retroarch-zstd-resume",
+   "rom": "AWRE",
+   "desc": "save states shared with RetroArch: GBA DS resumes from RetroArch's automatic state when RetroArch compresses its states with zstd (RZIP version 2, RetroArch 1.21 on): the same moment, the same picture as aw-us-retroarch-resume's (GEN-15)",
+   "rules": [
+    "GEN-15"
+   ],
+   "config": {
+    "auto_load": 1
+   },
+   "retroarch": {
+    "states": {
+     "mGBA/AWRE.state.auto": "advance-wars/us-retroarch-zstd.state"
+    }
+   },
+   "shots": {
+    "resumed": 60
+   },
+   "checks": [
+    {
+     "type": "log",
+     "match": "load state: .*AWRE\\.state\\.auto: loaded \\(RetroArch's, saved by RetroArch\\)",
+     "rule": "GEN-15",
+     "what": "resumed from a zstd-compressed automatic state"
+    }
+   ]
+  },
+  {
+   "id": "aw-us-retroarch-save",
+   "rom": "AWRE",
+   "state": "advance-wars/us-co-screen.ss",
+   "desc": "save states shared with RetroArch: the resume point saved on quitting is RetroArch's .state.auto, in its folder for its mGBA core, compressed as RetroArch saves it, with its thumbnail beside it",
+   "rules": [
+    "GEN-13"
+   ],
+   "config": {
+    "save_on_quit": 1
+   },
+   "retroarch": {},
+   "shots": {
+    "end": 60
+   },
+   "checks": [
+    {
+     "type": "file",
+     "path": "mGBA/AWRE.state.auto",
+     "starts": "#RZIPv\u0001#",
+     "rule": "GEN-13",
+     "what": "RetroArch's automatic state, compressed (RZIP)"
+    },
+    {
+     "type": "file",
+     "path": "mGBA/AWRE.state.auto.png",
+     "starts": "PNG",
+     "rule": "GEN-13",
+     "what": "its thumbnail"
+    },
+    {
+     "type": "no_file",
+     "path": "AWRE.state.auto",
+     "rule": "GEN-13",
+     "what": "nothing outside the core's folder"
+    }
+   ]
+  },
+  {
+   "id": "aw-us-retroarch-save-plain",
+   "rom": "AWRE",
+   "state": "advance-wars/us-co-screen.ss",
+   "desc": "save states shared with RetroArch, its Save State Compression off and its folders not sorted by core: the resume point uncompressed (RASTATE), in the folder itself",
+   "rules": [
+    "GEN-13"
+   ],
+   "config": {
+    "save_on_quit": 1
+   },
+   "retroarch": {
+    "cfg": "savestate_directory = \"{states}\"\nsort_savestates_enable = \"false\"\nsavestate_file_compression = \"false\"\n"
+   },
+   "shots": {
+    "end": 60
+   },
+   "checks": [
+    {
+     "type": "file",
+     "path": "AWRE.state.auto",
+     "starts": "RASTATE\u0001",
+     "rule": "GEN-13",
+     "what": "RetroArch's automatic state, uncompressed"
+    },
+    {
+     "type": "file",
+     "path": "AWRE.state.auto.png",
+     "starts": "PNG",
+     "rule": "GEN-13",
+     "what": "its thumbnail"
+    }
+   ]
+  },
+  {
+   "id": "aw-us-retroarch-slots",
+   "rom": "AWRE",
+   "state": "advance-wars/us-co-screen.ss",
+   "desc": "save states shared with RetroArch, in the pause menu: slot 3 saved by RetroArch says \", RetroArch\"; slot 5, another core's, says \"Another emulator's\" and loading it is refused with a note; slot 3 then loads (the menus' keys; the clock's corner masked, it shows the real time; golden_frac: the game behind the menu may be a frame apart when the suite runs busy; a changed label is far more)",
+   "rules": [
+    "GEN-13"
+   ],
+   "retroarch": {
+    "states": {
+     "mGBA/AWRE.state5": "advance-wars/us-retroarch-other-core.state",
+     "mGBA/AWRE.state3": "advance-wars/us-retroarch-mgba.state"
+    }
+   },
+   "input": [
+    [
+     30,
+     "HOME"
+    ],
+    [
+     36,
+     "-"
+    ],
+    [
+     60,
+     "DOWN"
+    ],
+    [
+     66,
+     "-"
+    ],
+    [
+     72,
+     "DOWN"
+    ],
+    [
+     78,
+     "-"
+    ],
+    [
+     96,
+     "RIGHT"
+    ],
+    [
+     102,
+     "-"
+    ],
+    [
+     108,
+     "RIGHT"
+    ],
+    [
+     114,
+     "-"
+    ],
+    [
+     140,
+     "UP"
+    ],
+    [
+     146,
+     "-"
+    ],
+    [
+     152,
+     "RIGHT"
+    ],
+    [
+     158,
+     "-"
+    ],
+    [
+     164,
+     "A"
+    ],
+    [
+     170,
+     "-"
+    ],
+    [
+     200,
+     "DOWN"
+    ],
+    [
+     206,
+     "-"
+    ],
+    [
+     212,
+     "LEFT"
+    ],
+    [
+     218,
+     "-"
+    ],
+    [
+     224,
+     "LEFT"
+    ],
+    [
+     230,
+     "-"
+    ],
+    [
+     236,
+     "UP"
+    ],
+    [
+     242,
+     "-"
+    ],
+    [
+     248,
+     "RIGHT"
+    ],
+    [
+     254,
+     "-"
+    ],
+    [
+     260,
+     "A"
+    ],
+    [
+     266,
+     "-"
+    ]
+   ],
+   "shots": {
+    "slot3-keys": 54,
+    "slot5-keys": 130,
+    "refused-keys": 190,
+    "loaded-keys": 330
+   },
+   "checks": [
+    {
+     "type": "log",
+     "match": "load state: .*AWRE\\.state5: not loaded \\(another emulator's\\)",
+     "rule": "GEN-13",
+     "what": "slot 5, another core's, refused"
+    },
+    {
+     "type": "log",
+     "match": "load state: .*AWRE\\.state3: loaded \\(RetroArch's, saved by RetroArch\\)",
+     "rule": "GEN-13",
+     "what": "slot 3, RetroArch's, loaded"
+    }
+   ],
+   "golden_frac": 0.001,
+   "golden_mask": [
+    [
+     0,
+     0,
+     200,
+     60
+    ]
+   ]
+  },
+  {
+   "id": "aw-us-retroarch-bios",
+   "rom": "AWRE",
+   "state": "advance-wars/us-co-screen.ss",
+   "desc": "a state RetroArch's core saved with the GBA BIOS while the CPU was inside it (GEN-15): the pause menu's Load Slot 4 says it was saved with the GBA BIOS, not just \"Load failed\" (the clock's corner masked, it shows the real time)",
+   "rules": [
+    "GEN-15"
+   ],
+   "retroarch": {
+    "states": {
+     "mGBA/AWRE.state4": "advance-wars/us-retroarch-bios.state"
+    }
+   },
+   "shots": {
+    "refused-keys": 190
+   },
+   "checks": [
+    {
+     "type": "log",
+     "match": "load state: .*AWRE\\.state4: not loaded \\(RetroArch's",
+     "rule": "GEN-15",
+     "what": "the BIOS state is refused"
+    },
+    {
+     "type": "log",
+     "match": "load state: refused by mGBA: saved inside the GBA BIOS",
+     "rule": "GEN-15",
+     "what": "and the reason is told"
+    }
+   ],
+   "input": [
+    [
+     30,
+     "HOME"
+    ],
+    [
+     36,
+     "-"
+    ],
+    [
+     60,
+     "DOWN"
+    ],
+    [
+     66,
+     "-"
+    ],
+    [
+     72,
+     "DOWN"
+    ],
+    [
+     78,
+     "-"
+    ],
+    [
+     140,
+     "UP"
+    ],
+    [
+     146,
+     "-"
+    ],
+    [
+     152,
+     "RIGHT"
+    ],
+    [
+     158,
+     "-"
+    ],
+    [
+     164,
+     "A"
+    ],
+    [
+     170,
+     "-"
+    ]
+   ],
+   "golden_frac": 0.001,
+   "golden_mask": [
+    [
+     0,
+     0,
+     200,
+     60
+    ]
+   ]
+  },
+  {
+   "id": "aw-retroarch-settings",
+   "kind": "library",
+   "rom": "AWRE",
+   "desc": "the game list's Settings > System with save states shared with RetroArch: Save States: Shared with RetroArch and its note; RetroArch's State Folder and its note, the folder RetroArch's settings give",
+   "rules": [
+    "GEN-13"
+   ],
+   "retroarch": {
+    "cfg": "savestate_directory = \"/storage/roms/savestates/gba\"\nsort_savestates_enable = \"false\"\n"
+   },
+   "input": [
+    [
+     30,
+     "SELECT"
+    ],
+    [
+     36,
+     "-"
+    ],
+    [
+     44,
+     "DOWN"
+    ],
+    [
+     48,
+     "-"
+    ],
+    [
+     52,
+     "DOWN"
+    ],
+    [
+     56,
+     "-"
+    ],
+    [
+     60,
+     "DOWN"
+    ],
+    [
+     64,
+     "-"
+    ],
+    [
+     70,
+     "A"
+    ],
+    [
+     74,
+     "-"
+    ],
+    [
+     100,
+     "DOWN"
+    ],
+    [
+     104,
+     "-"
+    ]
+   ],
+   "shots": {
+    "system-language": 96,
+    "system-folder-language": 130
+   },
+   "golden_mask": [
+    [
+     870,
+     725,
+     1010,
+     750
+    ],
+    [
+     40,
+     1440,
+     800,
+     1474,
+     "system-language"
+    ]
+   ]
+  },
+  {
+   "id": "aw-bios-settings",
+   "kind": "library",
+   "rom": "AWRE",
+   "desc": "the game list's Settings > System, GBA BIOS row: Built-in and its note; switched on with no gba_bios.bin in the bios folder it stays Built-in and says where to put the file (the BIOS is never looked for by itself)",
+   "rules": [
+    "GEN-15"
+   ],
+   "input": [
+    [
+     30,
+     "SELECT"
+    ],
+    [
+     36,
+     "-"
+    ],
+    [
+     44,
+     "DOWN"
+    ],
+    [
+     48,
+     "-"
+    ],
+    [
+     52,
+     "DOWN"
+    ],
+    [
+     56,
+     "-"
+    ],
+    [
+     60,
+     "DOWN"
+    ],
+    [
+     64,
+     "-"
+    ],
+    [
+     70,
+     "A"
+    ],
+    [
+     74,
+     "-"
+    ],
+    [
+     86,
+     "DOWN"
+    ],
+    [
+     90,
+     "-"
+    ],
+    [
+     94,
+     "DOWN"
+    ],
+    [
+     98,
+     "-"
+    ],
+    [
+     130,
+     "A"
+    ],
+    [
+     134,
+     "-"
+    ]
+   ],
+   "shots": {
+    "system-bios": 120,
+    "system-bios-missing": 150
+   },
+   "golden_mask": [
+    [
+     870,
+     725,
+     1010,
+     750
+    ]
+   ]
+  },
+  {
+   "id": "aw-bios-settings-on",
+   "kind": "library",
+   "rom": "AWRE",
+   "desc": "Settings > System, GBA BIOS with the real BIOS file in the bios folder: switched on it says so and the row reads Your Own",
+   "rules": [
+    "GEN-15"
+   ],
+   "input": [
+    [
+     30,
+     "SELECT"
+    ],
+    [
+     36,
+     "-"
+    ],
+    [
+     44,
+     "DOWN"
+    ],
+    [
+     48,
+     "-"
+    ],
+    [
+     52,
+     "DOWN"
+    ],
+    [
+     56,
+     "-"
+    ],
+    [
+     60,
+     "DOWN"
+    ],
+    [
+     64,
+     "-"
+    ],
+    [
+     70,
+     "A"
+    ],
+    [
+     74,
+     "-"
+    ],
+    [
+     86,
+     "DOWN"
+    ],
+    [
+     90,
+     "-"
+    ],
+    [
+     94,
+     "DOWN"
+    ],
+    [
+     98,
+     "-"
+    ],
+    [
+     130,
+     "A"
+    ],
+    [
+     134,
+     "-"
+    ]
+   ],
+   "shots": {
+    "system-bios-on": 150
+   },
+   "golden_mask": [
+    [
+     870,
+     725,
+     1010,
+     750
+    ]
+   ],
+   "bios": "gba_bios.bin",
+   "checks": [
+    {
+     "type": "log",
+     "match": "library: GBA BIOS on",
+     "rule": "GEN-15",
+     "what": "switched on with a usable file"
+    }
+   ]
+  },
+  {
+   "id": "aw-rom-path-list",
+   "kind": "library",
+   "fixed_dir": true,
+   "rom": "AWRE",
+   "desc": "Settings > System > Show ROM Path switched on: the row reads On (Font size: 1x), and back on the game list the other screen shows the ROM's path under the Play / Quit hints, on black",
+   "rules": [
+    "GEN-21"
+   ],
+   "input": [
+    [
+     30,
+     "SELECT"
+    ],
+    [
+     36,
+     "-"
+    ],
+    [
+     44,
+     "DOWN"
+    ],
+    [
+     48,
+     "-"
+    ],
+    [
+     52,
+     "DOWN"
+    ],
+    [
+     56,
+     "-"
+    ],
+    [
+     60,
+     "DOWN"
+    ],
+    [
+     64,
+     "-"
+    ],
+    [
+     70,
+     "A"
+    ],
+    [
+     74,
+     "-"
+    ],
+    [
+     86,
+     "DOWN"
+    ],
+    [
+     90,
+     "-"
+    ],
+    [
+     94,
+     "DOWN"
+    ],
+    [
+     98,
+     "-"
+    ],
+    [
+     102,
+     "DOWN"
+    ],
+    [
+     106,
+     "-"
+    ],
+    [
+     130,
+     "A"
+    ],
+    [
+     134,
+     "-"
+    ],
+    [
+     160,
+     "B"
+    ],
+    [
+     164,
+     "-"
+    ],
+    [
+     172,
+     "B"
+    ],
+    [
+     176,
+     "-"
+    ]
+   ],
+   "shots": {
+    "system-rom-path-1x": 150,
+    "list-rom-path": 200
+   },
+   "golden_mask": [
+    [
+     870,
+     600,
+     1024,
+     750
+    ],
+    [
+     0,
+     600,
+     1024,
+     768
+    ]
+   ],
+   "checks": [
+    {
+     "type": "log",
+     "match": "library: ROM path on the game list and pause menu on",
+     "rule": "GEN-21",
+     "what": "switched on from the System page"
+    },
+    {
+     "type": "not_uniform",
+     "shot": "list-rom-path",
+     "screen": "game",
+     "rect": [
+      24,
+      734,
+      700,
+      754
+     ],
+     "color": "000000",
+     "frac": 0.999,
+     "rule": "GEN-21",
+     "what": "the path written under the hints, on the black"
+    },
+    {
+     "type": "uniform",
+     "shot": "list-rom-path",
+     "screen": "game",
+     "rect": [
+      0,
+      755,
+      1024,
+      768
+     ],
+     "color": "000000",
+     "frac": 0.999,
+     "rule": "GEN-21",
+     "what": "no coloured strip: black below the path"
+    }
+   ]
+  },
+  {
+   "id": "aw-rom-path-pause",
+   "rom": "AWRE",
+   "desc": "Show ROM Path on (1x): the pause menu's other screen shows the game's path at its bottom as the game list does, under a rule, on a black band over the dimmed game; \"Paused\" stays in the middle",
+   "rules": [
+    "GEN-21"
+   ],
+   "config": {
+    "show_rom_path": 1
+   },
+   "input": [
+    [
+     200,
+     "SWIPE:0.5,0.99,0.5,0.85"
+    ],
+    [
+     220,
+     "TAP:0.5,0.864"
+    ]
+   ],
+   "shots": {
+    "pause-rom-path-1x": 260
+   },
+   "golden_mask": [
+    [
+     0,
+     0,
+     140,
+     60
+    ],
+    [
+     24,
+     734,
+     1000,
+     756
+    ]
+   ],
+   "checks": [
+    {
+     "type": "not_uniform",
+     "shot": "pause-rom-path-1x",
+     "screen": "game",
+     "rect": [
+      24,
+      734,
+      700,
+      754
+     ],
+     "color": "000000",
+     "frac": 0.999,
+     "rule": "GEN-21",
+     "what": "the path written at the bottom of the other screen"
+    },
+    {
+     "type": "uniform",
+     "shot": "pause-rom-path-1x",
+     "screen": "game",
+     "rect": [
+      0,
+      755,
+      1024,
+      768
+     ],
+     "color": "000000",
+     "frac": 0.999,
+     "rule": "GEN-21",
+     "what": "black below the path, over the dimmed game"
+    }
+   ]
+  },
+  {
+   "id": "aw-rom-path-pause-4x",
+   "rom": "AWRE",
+   "desc": "Show ROM Path on (4x): the pause menu's path in the large pixel font at the size chosen for the game list, its band taller to fit",
+   "rules": [
+    "GEN-21"
+   ],
+   "config": {
+    "show_rom_path": 4
+   },
+   "input": [
+    [
+     200,
+     "SWIPE:0.5,0.99,0.5,0.85"
+    ],
+    [
+     220,
+     "TAP:0.5,0.864"
+    ]
+   ],
+   "shots": {
+    "pause-rom-path-4x": 260
+   },
+   "golden_mask": [
+    [
+     0,
+     0,
+     140,
+     60
+    ],
+    [
+     0,
+     480,
+     1024,
+     768
+    ]
+   ],
+   "checks": [
+    {
+     "type": "uniform",
+     "shot": "pause-rom-path-4x",
+     "screen": "game",
+     "rect": [
+      0,
+      758,
+      1024,
+      768
+     ],
+     "color": "000000",
+     "frac": 0.999,
+     "rule": "GEN-21",
+     "what": "black below the path"
+    }
+   ]
+  },
+  {
+   "id": "aw-rom-path-pause-off",
+   "rom": "AWRE",
+   "desc": "Show ROM Path off (the default): the pause menu's other screen has no path and no band, only \"Paused\" over the dimmed game",
+   "rules": [
+    "GEN-21"
+   ],
+   "input": [
+    [
+     200,
+     "SWIPE:0.5,0.99,0.5,0.85"
+    ],
+    [
+     220,
+     "TAP:0.5,0.864"
+    ]
+   ],
+   "shots": {
+    "pause-rom-path-off": 260
+   },
+   "golden_mask": [
+    [
+     0,
+     0,
+     140,
+     60
+    ]
+   ]
+  },
+  {
+   "id": "aw-us-toggle-unavailable",
+   "rom": "AWRE",
+   "state": "advance-wars/us-title.ss",
+   "desc": "the in-game settings' Second screen page in a game the toggle and the pinball view don't apply to: Contextual toggle, Auto-rotate, Toggle button and Pinball two-screen view are greyed out and say Not available",
+   "rules": [
+    "GEN-14"
+   ],
+   "input": [
+    [
+     60,
+     "SWIPE:0.5,0.99,0.5,0.85"
+    ],
+    [
+     110,
+     "TAP:0.5,0.864"
+    ],
+    [
+     170,
+     "-"
+    ],
+    [
+     200,
+     "TAP:0.855,0.529"
+    ],
+    [
+     230,
+     "-"
+    ]
+   ],
+   "shots": {
+    "menu": 260
+   },
+   "golden_mask": [
+    [
+     0,
+     0,
+     140,
+     70
+    ]
+   ]
+  },
+  {
+   "id": "aw-lang-first-run",
+   "kind": "library",
+   "rom": "AWRE",
+   "desc": "a first install on a system that reports Chinese (issue #92): before the game list, the language screen in Chinese, Automatic picked; English picked, both screens redraw in English; A again keeps it and the game list opens in English",
+   "rules": [
+    "GEN-18"
+   ],
+   "env": {
+    "GBADS_LANG_ASK": "1",
+    "LANG": "zh_CN.UTF-8",
+    "LC_ALL": "",
+    "LC_MESSAGES": "",
+    "LANGUAGE": ""
+   },
+   "input": [
+    [
+     40,
+     "DOWN"
+    ],
+    [
+     44,
+     "-"
+    ],
+    [
+     50,
+     "A"
+    ],
+    [
+     54,
+     "-"
+    ],
+    [
+     80,
+     "A"
+    ],
+    [
+     84,
+     "-"
+    ]
+   ],
+   "shots": {
+    "lang-ask": 30,
+    "lang-ask-english": 70,
+    "lang-kept": 110
+   },
+   "checks": [
+    {
+     "type": "log",
+     "rule": "GEN-18",
+     "what": "asked on a first install",
+     "match": "^language: asking \\(first run\\), now auto \\(zh_CN\\)"
+    },
+    {
+     "type": "log",
+     "rule": "GEN-18",
+     "what": "English kept",
+     "match": "^language: kept en \\(en\\)"
+    }
+   ],
+   "golden_mask": [
+    [
+     870,
+     725,
+     1010,
+     750
+    ]
+   ]
+  },
+  {
+   "id": "aw-lang-first-pause",
+   "rom": "AWRE",
+   "desc": "a first install launched straight into a game (issue #92): the game starts at once; the first pause asks the language before the menu, and A on the language picked (Automatic, Chinese) keeps it and opens the pause menu",
+   "rules": [
+    "GEN-18"
+   ],
+   "env": {
+    "GBADS_LANG_ASK": "1",
+    "LANG": "zh_CN.UTF-8",
+    "LC_ALL": "",
+    "LC_MESSAGES": "",
+    "LANGUAGE": ""
+   },
+   "input": [
+    [
+     200,
+     "SWIPE:0.5,0.99,0.5,0.85"
+    ],
+    [
+     220,
+     "TAP:0.5,0.864"
+    ],
+    [
+     260,
+     "A"
+    ],
+    [
+     264,
+     "-"
+    ]
+   ],
+   "shots": {
+    "lang-game": 190,
+    "lang-pause-ask": 250,
+    "lang-pause-menu": 290
+   },
+   "checks": [
+    {
+     "type": "log",
+     "rule": "GEN-18",
+     "what": "asked at the first pause",
+     "match": "^language: asking \\(first run\\)"
+    },
+    {
+     "type": "log",
+     "rule": "GEN-18",
+     "what": "Automatic kept",
+     "match": "^language: kept auto \\(zh_CN\\)"
+    }
+   ],
+   "golden_mask": [
+    [
+     870,
+     725,
+     1010,
+     750
+    ],
+    [
+     0,
+     0,
+     140,
+     70
+    ]
+   ]
+  },
+  {
+   "id": "aw-lang-not-asked",
+   "kind": "library",
+   "rom": "AWRE",
+   "desc": "a test build (no GBADS_LANG_ASK) on a fresh install: no language question, the game list straight away (issue #92: only releases and the final dev build ask)",
+   "rules": [
+    "GEN-18"
+   ],
+   "env": {
+    "LANG": "zh_CN.UTF-8",
+    "LC_ALL": "",
+    "LC_MESSAGES": "",
+    "LANGUAGE": ""
+   },
+   "shots": {
+    "end": 40
+   },
+   "checks": [
+    {
+     "type": "no_log",
+     "rule": "GEN-18",
+     "what": "not asked",
+     "match": "^language: asking"
+    }
+   ],
+   "golden": []
+  },
+  {
+   "id": "aw-us-pause-menu-home-only",
+   "rom": "AWRE",
+   "state": "advance-wars/us-co-screen.ss",
+   "desc": "In-game pause menu on HOME key only: a tap on the touchscreen and a tap on its bottom edge don't open the menu (\"game\": the CO screen, no menu); HOME does, and the Controls tab's last row (UP twice from the first row, past the This game bar, wraps to it) reads In-game pause menu: HOME key only (the clock's corner masked)",
+   "rules": [
+    "GEN-23"
+   ],
+   "config": {
+    "pause_menu": "home"
+   },
+   "input": [
+    [
+     30,
+     "TAP:0.5,0.75"
+    ],
+    [
+     40,
+     "TAP:0.5,0.995"
+    ],
+    [
+     80,
+     "HOME"
+    ],
+    [
+     86,
+     "-"
+    ],
+    [
+     90,
+     "R"
+    ],
+    [
+     94,
+     "-"
+    ],
+    [
+     98,
+     "R"
+    ],
+    [
+     102,
+     "-"
+    ],
+    [
+     106,
+     "R"
+    ],
+    [
+     110,
+     "-"
+    ],
+    [
+     116,
+     "UP"
+    ],
+    [
+     120,
+     "-"
+    ],
+    [
+     124,
+     "UP"
+    ],
+    [
+     128,
+     "-"
+    ]
+   ],
+   "shots": {
+    "game": 70,
+    "controls-gbp": 140
+   },
+   "golden_mask": [
+    [
+     0,
+     0,
+     140,
+     70
+    ]
    ]
   }
  ]

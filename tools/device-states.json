@@ -1,0 +1,1736 @@
+{
+ "_about": "States baked into the final dev test zip (docs: CLAUDE.md, 'Final dev build'). Each game: its releases as No-Intro names (checked against src/dumps_data.h), each with slots 1-9 -> [fixture state in gba-ds-tests/states/<game>/, what to check]. tools/make_device_states.py writes <name>.slotN.state files; scripts/build-rocknix.sh puts them in the zip's states/ folder when GBADS_DEVICE_STATES names the output folder.",
+ "games": {
+  "final-fantasy-iv-advance": {
+   "Final Fantasy IV Advance (USA)": {
+    "1": [
+     "us-field.ss",
+     "World map, two characters (hacked save, no Sight caster): the Sight map, as in Japan (FF4-8)"
+    ],
+    "2": [
+     "us-overworld.ss",
+     "World map with Rosa in the party: the Sight map, black either side (FF4-8)"
+    ],
+    "3": [
+     "us-moon.ss",
+     "The Moon's surface: its map from Sight (FF4-8)"
+    ],
+    "4": [
+     "us-cave.ss",
+     "A cave where Sight can't be cast: party screen (FF4-3)"
+    ],
+    "5": [
+     "us-lunar.ss",
+     "Lunar Subterrane, five characters, green window colour: party screen in the game's colour (FF4-3)"
+    ],
+    "6": [
+     "us-menu.ss",
+     "START's menu open on the game screen: second screen shows the same as walking about (FF4-6)"
+    ],
+    "7": [
+     "us-battle.ss",
+     "A battle loaded straight in: logo. Load slot 1 first, wait for the party, then load this: the party stays (FF4-4)"
+    ],
+    "8": [
+     "us-title.ss",
+     "Title menu: logo, nothing captured (FF4-2)"
+    ]
+   },
+   "Final Fantasy IV Advance (Europe) (En,Fr,De,Es,It)": {
+    "1": [
+     "eu-late.ss",
+     "Lunar Subterrane B7, five characters at level 99: party screen (FF4-3)"
+    ],
+    "2": [
+     "eu-late-menu.ss",
+     "START's menu open: party screen (FF4-6)"
+    ],
+    "3": [
+     "eu-battle.ss",
+     "Gold Dragon battle loaded straight in: logo; after slot 1, the party stays (FF4-4)"
+    ],
+    "4": [
+     "eu-dialogue.ss",
+     "Save point's message box: logo; after slot 1, the party stays (FF4-5)"
+    ],
+    "5": [
+     "eu-defeated.ss",
+     "Everyone down, after slot 1: party through the defeat message, logo at the title (FF4-4, FF4-2; known issue)"
+    ],
+    "6": [
+     "eu-title.ss",
+     "Title menu: logo (FF4-2)"
+    ]
+   },
+   "Final Fantasy IV Advance (Japan)": {
+    "1": [
+     "jp-field.ss",
+     "World map, Kain and Cecil, in Japanese: the Sight map (FF4-8)"
+    ],
+    "2": [
+     "jp-menu.ss",
+     "START's menu open on the world map: the map, as walking about (FF4-6, FF4-8)"
+    ],
+    "3": [
+     "jp-battle.ss",
+     "Battle loaded straight in: logo; after slot 1, the party stays (FF4-4)"
+    ],
+    "4": [
+     "jp-late.ss",
+     "Five characters at level 99 in Japanese: party screen (FF4-3)"
+    ],
+    "5": [
+     "jp-title.ss",
+     "Title menu: logo, with the katakana line left out (FF4-1, FF4-2)"
+    ]
+   },
+   "Final Fantasy IV Advance (Japan) (Rev 1)": {
+    "1": [
+     "jr-late.ss",
+     "Rev 1, five characters at level 99: party screen (FF4-3)"
+    ],
+    "2": [
+     "jr-late-menu.ss",
+     "START's menu open: party screen (FF4-6)"
+    ],
+    "3": [
+     "jr-title.ss",
+     "Title menu: logo (FF4-2)"
+    ]
+   }
+  },
+  "final-fantasy-v-advance": {
+   "Final Fantasy V Advance (USA)": {
+    "1": [
+     "us-world.ss",
+     "World map: the game's own world map (R opened on the hidden copy) (FV-3)"
+    ],
+    "2": [
+     "us-lethe.ss",
+     "Lethe Court, where R opens nothing: party screen, big window going on across the top right (FV-10)"
+    ],
+    "3": [
+     "us-menu.ss",
+     "START's menu open on the world map: the world map as walking about (FV-4)"
+    ],
+    "4": [
+     "us-battle.ss",
+     "Battle loaded straight in: logo; after slot 1, the party screen is kept (FV-6, FV-7)"
+    ],
+    "5": [
+     "us-defeat.ss",
+     "Everyone at 0 HP in a battle, after slot 1: logo from the defeat on (FV-8)"
+    ],
+    "6": [
+     "us-title.ss",
+     "Title: logo, nothing captured (FV-2)"
+    ],
+    "7": [
+     "us-loadmenu.ss",
+     "Load Game screen: logo (FV-2)"
+    ],
+    "8": [
+     "us-newgame.ss",
+     "A new game's opening scene: logo stays (FV-2, FV-5)"
+    ]
+   },
+   "Final Fantasy V Advance (Europe) (En,Fr,De,Es,It)": {
+    "1": [
+     "eu-rift.ss",
+     "The Rift (R opens nothing): party screen (FV-10)"
+    ],
+    "2": [
+     "eu-battle.ss",
+     "Battle loaded straight in: logo; after slot 1, the party is kept (FV-6)"
+    ],
+    "3": [
+     "eu-defeat.ss",
+     "Everyone at 0 HP, after slot 1: logo (FV-8)"
+    ]
+   },
+   "Final Fantasy V Advance (Japan)": {
+    "1": [
+     "jp-airship.ss",
+     "On the airship: the game's world map (FV-3)"
+    ],
+    "2": [
+     "jp-battle.ss",
+     "Battle loaded straight in: logo; after slot 1, the party is kept (FV-6)"
+    ],
+    "3": [
+     "jp-defeat.ss",
+     "Everyone at 0 HP, after slot 1: logo (FV-8)"
+    ]
+   }
+  },
+  "final-fantasy-vi-advance": {
+   "Final Fantasy VI Advance (USA)": {
+    "1": [
+     "us-wob.ss",
+     "World of Balance, corner minimap on: the minimap twice as big on the second screen, none in the game screen's corner (FF6-10, FF6-11)"
+    ],
+    "2": [
+     "us-wob-minimap-off.ss",
+     "Same with the corner minimap switched off with SELECT: still shown on the second screen (FF6-10)"
+    ],
+    "3": [
+     "us-wob-menu.ss",
+     "START's menu open on the world map: the minimap (FF6-5)"
+    ],
+    "4": [
+     "us-wob-items.ss",
+     "Items screen open on the world map: the minimap (FF6-5)"
+    ],
+    "5": [
+     "us-wob-battle.ss",
+     "Battle loaded straight in: logo; after slot 1, the party screen is kept; load slot 1 again: the minimap is back (FF6-7)"
+    ],
+    "6": [
+     "us-wob-victory.ss",
+     "A won battle's results, after slot 1: party kept; press A through, the minimap returns (FF6-7)"
+    ],
+    "7": [
+     "us-wob-wiped.ss",
+     "Everyone at 0 HP, after slot 1: logo (FF6-9)"
+    ],
+    "8": [
+     "us-title.ss",
+     "Title: logo (FF6-2)"
+    ],
+    "9": [
+     "us-opening-dialogue.ss",
+     "A new game's opening conversation: logo stays (FF6-3, FF6-6)"
+    ]
+   },
+   "Final Fantasy VI Advance (Europe) (En,Fr,De,Es,It)": {
+    "1": [
+     "eu-kefka-tower.ss",
+     "Kefka's Tower, four characters at level 99: party screen (FF6-4)"
+    ],
+    "2": [
+     "eu-kefka-tower-battle.ss",
+     "Battle loaded straight in: logo; after slot 1, the party is kept (FF6-7)"
+    ]
+   },
+   "Final Fantasy VI Advance (Japan)": {
+    "1": [
+     "jp-narshe-mines.ss",
+     "Narshe mines, Terra and two soldiers, Japanese menu: party screen (FF6-4)"
+    ],
+    "2": [
+     "jp-narshe-mines-battle.ss",
+     "Battle loaded straight in: logo; after slot 1, the party is kept (FF6-7)"
+    ]
+   }
+  },
+  "boktai-the-sun-is-in-your-hand": {
+   "Boktai - The Sun Is in Your Hand (USA)": {
+    "1": [
+     "us-castle.ss",
+     "Walking about in a castle: the Map, with the clock top left and sunrise / sunset top right (BT-1, BT-2, BT-8)"
+    ],
+    "2": [
+     "us-forest.ss",
+     "A forest, where the Map's tabs sit elsewhere (BT-1, BT-2)"
+    ],
+    "3": [
+     "us-castle-map-open.ss",
+     "The Map open on the game screen: second screen keeps its last Map (BT-3)"
+    ],
+    "4": [
+     "us-opening-dialogue.ss",
+     "A conversation in the opening: logo / last Map stays (BT-3)"
+    ],
+    "5": [
+     "us-title.ss",
+     "Title: logo (BT-4)"
+    ],
+    "6": [
+     "us-file-select.ss",
+     "File menu: logo (BT-4)"
+    ]
+   }
+  },
+  "shin-megami-tensei-2": {
+   "Shin Megami Tensei II (Japan)": {
+    "1": ["jp-trainer.ss", "Virtual trainer: the automap with the compass and ヴァーチャル空間 in the name box, filling the second screen; the party's panels only on the game screen. Turn and step: the arrow follows each time (SMT2-2, SMT2-4, SMT2-7)"],
+    "2": ["jp-town.ss", "Valhalla-Downtown, the map that scrolls: the street taller than the game's window, no ▲ ▼ scroll arrows under the compass; walk up and down the street (SMT2-3)"],
+    "3": ["jp-fight.ss", "A fight, after slot 1: the map from slot 1 stays, the fight only on the game screen (SMT2-5)"],
+    "4": ["jp-trainer-exit.ss", "The trainer's exit, after slot 1: step east, Okamoto asks, answer and go back to the room: the map stays through the talk and the room (SMT2-5; the step onto the exit keeps the map from before it: known issue)"],
+    "5": ["jp-room-start.ss", "The training room at a new game's start, loaded first: the logo, no map (SMT2-6)"]
+   },
+   "Shin Megami Tensei II (Japan) + smt2gbaengfontfix": {
+    "1": ["en-trainer.ss", "English: Virtual trainer, \"Virtual Space\" in the name box; turn and step (SMT2-2, SMT2-4, SMT2-9)"],
+    "2": ["en-town.ss", "English: Valhalla-Downtown, taller than the game's window, no ▲ ▼ scroll arrows (SMT2-3, SMT2-9)"],
+    "3": ["en-marker.ss", "English: Virtual Space with a map marker set: the marker shows on the second screen's map; A in the map (L) opens the marker list on the game screen only (SMT2-8)"],
+    "4": ["en-fight.ss", "English: a fight, after slot 1: the map stays (SMT2-5)"],
+    "5": ["en-battler-door.ss", "English: in front of the Virtual Battler, Valhalla-Downtown: walk in, its room and Virtual Battle level 1 (A through the menus): the map stays through the room, then Virtual Battle's first level (ヴァーチャル空間, left in Japanese by the patch) (SMT2-4, SMT2-5)"],
+    "6": ["en-trainer-exit.ss", "English: the trainer's exit, after slot 1, as Japan's slot 4 (SMT2-5)"],
+    "7": ["en-room-start.ss", "English: the training room at a new game's start, loaded first: the logo (SMT2-6)"]
+   }
+  },
+  "shin-megami-tensei": {
+   "Shin Megami Tensei (Japan)": {
+    "1": [
+     "jp-cathedral.ss",
+     "Cathedral of Shadows 1F: the automap with compass and floor name, 240x160 (SMT-2, SMT-8)"
+    ],
+    "2": [
+     "jp-shibuya.ss",
+     "Shibuya building 1F: the automap; press UP to step and watch the arrow follow (SMT-2, SMT-3)"
+    ],
+    "3": [
+     "jp-shinagawa.ss",
+     "Shinagawa 1F: the automap (SMT-2)"
+    ],
+    "4": [
+     "jp-battle.ss",
+     "A fight, after slot 2: the map stays, the fight is on the game screen only (SMT-4)"
+    ],
+    "5": [
+     "jp-bar.ss",
+     "The command bar over the view, after slot 1: the map stays (SMT-4)"
+    ],
+    "6": [
+     "jp-start.ss",
+     "START menu over the view, after slot 1: the map stays (SMT-4)"
+    ],
+    "7": [
+     "en-cathedral.ss",
+     "Saved on Gymzatan's English v1.3b: turn that patch on in Extras > Patches first, then the same map (SMT-7)"
+    ],
+    "8": [
+     "en-shibuya.ss",
+     "English v1.3b, Shibuya (SMT-7)"
+    ],
+    "9": [
+     "fh-cathedral.ss",
+     "English v1.3b with the font hack (BPS then IPS both on in Patches) (SMT-7)"
+    ]
+   }
+  },
+  "zelda-the-minish-cap": {
+   "Legend of Zelda, The - The Minish Cap (USA)": {
+    "1": [
+     "us-town.ss",
+     "Hyrule Town, with the Map: the map of Hyrule, the red marks round the town, its name in the bar; no L/R arrows, no \"Choose\" (TMC-1, TMC-5)"
+    ],
+    "2": [
+     "us-dungeon.ss",
+     "Deepwood Shrine: the dungeon map with floors, Link's head, icons (TMC-2)"
+    ],
+    "3": [
+     "us-no-map.ss",
+     "Hyrule Town before the Map item: Quest Status, no cursor, no SLEEP or SAVE (TMC-4, TMC-5)"
+    ],
+    "4": [
+     "us-no-map-dungeon.ss",
+     "Deepwood Shrine before the Map item: Quest Status (TMC-4)"
+    ],
+    "5": [
+     "us-last-tab-map.ss",
+     "Hyrule Town, the Map was the menu's last tab: the map, and START on the game screen opens the game's own menu as usual (TMC-3)"
+    ],
+    "6": [
+     "us-items-menu.ss",
+     "The game's Items tab open: nothing is taken, the logo (or the last picture) stays (TMC-8)"
+    ],
+    "7": [
+     "us-title.ss",
+     "The title screen: the logo (TMC-9)"
+    ],
+    "8": [
+     "us-file-select.ss",
+     "The file select: the logo (TMC-9)"
+    ]
+   },
+   "Legend of Zelda, The - The Minish Cap (Europe) (En,Fr,De,Es,It)": {
+    "1": [
+     "eu-town.ss",
+     "Europe, with the Map: the map of Hyrule (TMC-1)"
+    ],
+    "2": [
+     "eu-dungeon.ss",
+     "Europe, Deepwood Shrine: the dungeon map (TMC-2)"
+    ],
+    "3": [
+     "eu-no-map.ss",
+     "Europe before the Map item: Quest Status (TMC-4)"
+    ],
+    "4": [
+     "eu-no-map-dungeon.ss",
+     "Europe, a dungeon before the Map item: Quest Status (TMC-4)"
+    ]
+   },
+   "Zelda no Densetsu - Fushigi no Boushi (Japan)": {
+    "1": [
+     "jp-town.ss",
+     "Japan, with the Map: the map of Hyrule, in Japanese (TMC-1)"
+    ],
+    "2": [
+     "jp-dungeon.ss",
+     "Japan, Deepwood Shrine: the dungeon map (TMC-2)"
+    ],
+    "3": [
+     "jp-no-map.ss",
+     "Japan before the Map item: Quest Status (コレクト) (TMC-4)"
+    ],
+    "4": [
+     "jp-no-map-dungeon.ss",
+     "Japan, a dungeon before the Map item: Quest Status (TMC-4)"
+    ],
+    "5": [
+     "jp-early-house.ss",
+     "Japan, Link's house at the start of a new game: the menu won't open yet, the logo stays (TMC-8)"
+    ],
+    "6": [
+     "jp-title.ss",
+     "Japan's title screen: the logo with ゼルダの伝説 and ふしぎのぼうし (TMC-9, TMC-10)"
+    ],
+    "7": [
+     "jp-file-select.ss",
+     "Japan's file select: the logo (TMC-9)"
+    ]
+   }
+  },
+  "breath-of-fire": {
+   "Breath of Fire (USA)": {
+    "1": [
+     "us-overworld.ss",
+     "Overworld, the party has the Map: START's world map with the cyan marker (BOF-3). Wait for the map, then load slot 6: the battle shows the party overview, not the map (BOF-5)"
+    ],
+    "2": [
+     "us-map-open.ss",
+     "START's map open on the game screen: the party overview, not the map twice (BOF-7)"
+    ],
+    "3": [
+     "us-town.ss",
+     "In a town, eight characters: the party overview (BOF-4)"
+    ],
+    "4": [
+     "us-cave.ss",
+     "In a cave: the party overview (BOF-4)"
+    ],
+    "5": [
+     "us-menu.ss",
+     "SELECT's menu open on the game screen: the party overview (BOF-7)"
+    ],
+    "6": [
+     "us-battle.ss",
+     "A battle: the party overview from before. Load slot 3 first (or slot 1, once the map is up), wait, then load this (BOF-5); on its own, with nothing taken yet: logo"
+    ],
+    "7": [
+     "us-title.ss",
+     "Title: the logo (BOF-1, BOF-2)"
+    ]
+   },
+   "Breath of Fire (Europe)": {
+    "1": [
+     "eu-overworld-map.ss",
+     "Overworld with the Map, level 99 party: the world map (BOF-3)"
+    ],
+    "2": [
+     "eu-overworld.ss",
+     "Overworld before the party has the Map: the party overview instead (BOF-3)"
+    ],
+    "3": [
+     "eu-town.ss",
+     "In a town: the party overview (BOF-4)"
+    ],
+    "4": [
+     "eu-battle.ss",
+     "Battle: logo; load slot 3 first and the overview stays (BOF-5)"
+    ]
+   },
+   "Breath of Fire - Ryuu no Senshi (Japan)": {
+    "1": [
+     "jp-overworld.ss",
+     "Overworld with the Map: the world map (BOF-3)"
+    ],
+    "2": [
+     "jp-town.ss",
+     "In a town: the party overview (BOF-4)"
+    ],
+    "3": [
+     "jp-battle.ss",
+     "Battle: logo; load slot 2 first and the overview stays (BOF-5)"
+    ]
+   },
+   "Breath of Fire (Europe) (En,Fr,De)": {
+    "1": [
+     "fx-title.ss",
+     "Title (this release's saves don't fit, so only the logo is tested): the logo (BOF-1)"
+    ]
+   }
+  },
+  "yu-gi-oh-ultimate-masters-world-championship-tournament-2006": {
+   "Yu-Gi-Oh! - Ultimate Masters - World Championship Tournament 2006 (USA) (En,Ja,Fr,De,Es,It)": {
+    "1": [
+     "us-main-menu.ss",
+     "Main menu, the cursor on Deck Edit: the logo, idle (UM6-4, UM6-6). Same for the title screen; the Europe release asks for a language first"
+    ],
+    "2": [
+     "us-draw-phase.ss",
+     "A duel's first turn, Draw Phase, the cursor on your Deck with the Draw prompt: the logo, idle, nothing to show yet (UM6-3, UM6-5). Press A to draw: the cursor goes to a card in your hand and its Card View comes up (UM6-1)"
+    ],
+    "3": [
+     "us-hand.ss",
+     "A duel, your Main Phase, the cursor free on a card in your hand: its Card View. Move LEFT / RIGHT along the hand: it follows (UM6-1)"
+    ],
+    "4": [
+     "us-monster.ss",
+     "The cursor on your face-up monster: its Card View. Press UP into an empty zone: the last Card View stays; press RIGHT along the row (UM6-1, UM6-3)"
+    ],
+    "5": [
+     "us-set-card.ss",
+     "The cursor on a card you set in your Magic and Trap row: its Card View, face-down card too (UM6-1)"
+    ],
+    "6": [
+     "us-phase-menu.ss",
+     "The phase menu open (B): the last Card View stays, no prompt copied (UM6-3). Pick End Phase / EP: the End Phase banner, the last Card View stays, then the opponent's turn (UM6-3, UM6-5)"
+    ],
+    "7": [
+     "us-opp-turn.ss",
+     "The opponent's turn under way: the logo, idle; the cursor isn't yours. Wait for your Draw Phase: the logo until the cursor is on a card (UM6-5)"
+    ],
+    "8": [
+     "us-duel-over.ss",
+     "Load slot 3, then this: the opponent's life points are 0 (the duel is won): the logo, idle, the last Card View forgotten (UM6-4). Let the game carry on to the Duel Results: still the logo"
+    ],
+    "9": [
+     "us-deck-grid.ss",
+     "Deck Edit, the card grid, the cursor on a card: its Card View (UM6-2). SELECT: the list, still a Card View. UP onto the top bar's tabs: the last Card View stays (UM6-3). A, A on a card: the game's Card View, taken as it is (UM6-2)"
+    ]
+   },
+   "Yu-Gi-Oh! - Ultimate Masters Edition - World Championship Tournament 2006 (Europe) (En,Ja,Fr,De,Es,It)": {
+    "1": [
+     "eu-dev-main-menu.ss",
+     "Main menu, the cursor on Deck Edit: the logo, idle (UM6-4, UM6-6). Same for the title screen; the Europe release asks for a language first"
+    ],
+    "2": [
+     "eu-dev-draw-phase.ss",
+     "A duel's first turn, Draw Phase, the game's own Card View of the drawn card open: that Card View as it is (UM6-1, UM6-3). B, then the cursor on your hand: it follows (UM6-1)"
+    ],
+    "3": [
+     "eu-dev-hand.ss",
+     "A duel, your Main Phase, the cursor free on a card in your hand: its Card View. Move LEFT / RIGHT along the hand: it follows (UM6-1)"
+    ],
+    "4": [
+     "eu-dev-monster.ss",
+     "The cursor on your face-up monster: its Card View. Press UP into an empty zone: the last Card View stays; press RIGHT along the row (UM6-1, UM6-3)"
+    ],
+    "5": [
+     "eu-dev-set-card.ss",
+     "The cursor on a card you set in your Magic and Trap row: its Card View, face-down card too (UM6-1)"
+    ],
+    "6": [
+     "eu-dev-phase-menu.ss",
+     "The phase menu open (B): the last Card View stays, no prompt copied (UM6-3). Pick End Phase / EP: the End Phase banner, the last Card View stays, then the opponent's turn (UM6-3, UM6-5)"
+    ],
+    "7": [
+     "eu-dev-opp-turn.ss",
+     "The opponent's turn under way: the logo, idle; the cursor isn't yours. Wait for your Draw Phase: the logo until the cursor is on a card (UM6-5)"
+    ],
+    "8": [
+     "eu-dev-duel-over.ss",
+     "Load slot 3, then this: the opponent's life points are 0 (the duel is won): the logo, idle, the last Card View forgotten (UM6-4). Let the game carry on to the Duel Results: still the logo"
+    ],
+    "9": [
+     "eu-dev-deck-grid.ss",
+     "Deck Edit, the card grid, the cursor on a card: its Card View (UM6-2). SELECT: the list, still a Card View. UP onto the top bar's tabs: the last Card View stays (UM6-3). A, A on a card: the game's Card View, taken as it is (UM6-2)"
+    ]
+   }
+  },
+  "yu-gi-oh-world-championship-tournament-2004": {
+   "Yu-Gi-Oh! - World Championship Tournament 2004 (USA) (En,Ja,Fr,De,Es,It)": {
+    "1": [
+     "us-hand.ss",
+     "Duel, main phase, cursor on a hand card: its Card View. LEFT / RIGHT: another card. UP to the Magic & Trap row and the monster rows, over empty zones, then the Deck pile: the last card stays (UM6-1, WCT-5, WCT-8)"
+    ],
+    "2": [
+     "us-graveyard.ss",
+     "Your Graveyard's list open (one card, Pot of Greed): its Card View (UM6-2). B closes it: the last card stays (UM6-5)"
+    ],
+    "3": [
+     "us-deck-edit.ss",
+     "Deck Edit, list open on a card: Card View. UP / DOWN: another card each time. Don't press L / R (they change the deck) (UM6-3)"
+    ],
+    "4": [
+     "us-booster-packs.ss",
+     "You Win, booster pack choice: the logo at half strength, no card (UM6-6)"
+    ],
+    "5": [
+     "us-cards-won.ss",
+     "Cards won list: Card View of the card under the cursor. UP / DOWN: another card (UM6-4)"
+    ],
+    "6": [
+     "us-hand.ss",
+     "The same duel as slot 1, for the turn handover: press B, then YES. The logo from the question until the opponent's turn is over and your cursor is back on a card (UM6-9)"
+    ],
+    "7": [
+     "us-title.ss",
+     "Title screen: this release's own logo, at half strength (UM6-6, WCT-7)"
+    ]
+   },
+   "Yu-Gi-Oh! - World Championship Tournament 2004 (Europe) (En,Ja,Fr,De,Es,It)": {
+    "1": [
+     "eu-hand.ss",
+     "Duel, main phase, cursor on a hand card: its Card View. LEFT / RIGHT: another card. UP to the Magic & Trap row and the monster rows, over empty zones, then the Deck pile: the last card stays (UM6-1, WCT-5, WCT-8)"
+    ],
+    "2": [
+     "eu-graveyard.ss",
+     "Your Graveyard's list open (one card, Pot of Greed): its Card View (UM6-2). B closes it: the last card stays (UM6-5)"
+    ],
+    "3": [
+     "eu-deck-edit.ss",
+     "Deck Edit, list open on a card: Card View. UP / DOWN: another card each time. Don't press L / R (they change the deck) (UM6-3)"
+    ],
+    "4": [
+     "eu-booster-packs.ss",
+     "You Win, booster pack choice: the logo at half strength, no card (UM6-6)"
+    ],
+    "5": [
+     "eu-cards-won.ss",
+     "Cards won list: Card View of the card under the cursor. UP / DOWN: another card (UM6-4)"
+    ],
+    "6": [
+     "eu-hand.ss",
+     "The same duel as slot 1, for the turn handover: press B, then YES. The logo from the question until the opponent's turn is over and your cursor is back on a card (UM6-9)"
+    ],
+    "7": [
+     "eu-title.ss",
+     "Title screen: this release's own logo, at half strength (UM6-6, WCT-7)"
+    ]
+   },
+   "Yu-Gi-Oh! Duel Monsters Expert 3 (Japan) (En,Ja,Fr,De,Es,It)": {
+    "1": [
+     "jp-hand.ss",
+     "Duel, main phase, cursor on a hand card: its Card View. LEFT / RIGHT: another card. UP to the Magic & Trap row and the monster rows, over empty zones, then the Deck pile: the last card stays (UM6-1, WCT-5, WCT-8)"
+    ],
+    "2": [
+     "jp-graveyard.ss",
+     "Your Graveyard's list open (one card, Pot of Greed): its Card View (UM6-2). B closes it: the last card stays (UM6-5)"
+    ],
+    "3": [
+     "jp-deck-edit.ss",
+     "Deck Edit, list open on a card: Card View. UP / DOWN: another card each time. Don't press L / R (they change the deck) (UM6-3)"
+    ],
+    "4": [
+     "jp-booster-packs.ss",
+     "You Win, booster pack choice: the logo at half strength, no card (UM6-6)"
+    ],
+    "5": [
+     "jp-cards-won.ss",
+     "Cards won list: Card View of the card under the cursor. UP / DOWN: another card (UM6-4)"
+    ],
+    "6": [
+     "jp-hand.ss",
+     "The same duel as slot 1, for the turn handover: press B, then YES. The logo from the question until the opponent's turn is over and your cursor is back on a card (UM6-9)"
+    ],
+    "7": [
+     "jp-title.ss",
+     "Title screen: this release's own logo, at half strength (UM6-6, WCT-7)"
+    ]
+   }
+  },
+  "duel-masters-kaijudo-showdown": {
+   "Duel Masters - Kaijudo Showdown (USA)": {
+    "1": ["us-title.ss", "Title menu (New Game, Continue...): the logo alone on the second screen, nothing else (DMK-4, DMK-5)"],
+    "2": ["us-hand-zyler.ss", "Practice duel, your turn, cursor on Brawler Zyler in the hand: its Card Details, no 'B Exit' prompt (DMK-1)"],
+    "3": ["us-hand-rothus.ss", "Same duel, cursor on Rothus, the Traveler: a different card (DMK-1); then move the cursor and the card follows within a second"],
+    "4": ["us-decklist.ss", "Deck Management's card list, cursor on Roaring Great-Horn: its Card Details (DMK-2); then move down the list"],
+    "5": ["us-game-card-details.ss", "The game's own Card Details open on its screen: the second screen keeps its picture, nothing twice (DMK-3, DMK-6)"]
+   },
+   "Duel Masters - Kaijudo Showdown (Europe) (En,Fr,De,Es,It)": {
+    "1": ["eu-title-languages.ss", "Title with the five language flags, English selected: the logo (DMK-5, DMK-7)"],
+    "2": ["eu-title-menu.ss", "Title menu after choosing English: the logo (DMK-4, DMK-7)"],
+    "3": ["eu-hand-rothus.ss", "Practice duel in English, cursor on Rothus, the Traveler: its Card Details (DMK-1, DMK-7)"],
+    "4": ["eu-hand-stonesaur.ss", "Same duel, cursor on Stonesaur: a different card (DMK-1); move the cursor and it follows"],
+    "5": ["eu-decklist-beetle.ss", "Deck Management's list in English, cursor on Deathblade Beetle (DMK-2, DMK-7)"],
+    "6": ["eu-decklist-great-horn.ss", "The list with the cursor on Roaring Great-Horn (DMK-2); move up and down"],
+    "7": ["eu-game-card-details.ss", "The game's own Card Details open (English): the second screen keeps its picture (DMK-3, DMK-7)"],
+    "8": ["eu-es-hand-rothus.ss", "Practice duel with the game set to Spanish, cursor on Rothus: Card Details in Spanish (DMK-1, DMK-7)"],
+    "9": ["eu-es-hand-piedrasaurio.ss", "Spanish, cursor on Piedrasaurio (Stonesaur): another Spanish card (DMK-1, DMK-7)"]
+   }
+  },
+  "yu-gi-oh-7-trials-to-glory": {
+   "Yu-Gi-Oh! - 7 Trials to Glory - World Championship Tournament 2005 (USA) (En,Ja,Fr,De,Es,It)": {
+    "1": [
+     "us-hand.ss",
+     "Your turn, cursor on a hand card (Autonomous Action Unit): its Card View within about a second (YWC-1). Move to other hand cards: the page follows."
+    ],
+    "2": [
+     "us-commands.ss",
+     "The hand card's commands already open (Set / Card View): the Card View is shown (YWC-1)."
+    ],
+    "3": [
+     "us-empty-zone.ss",
+     "Cursor on an empty field zone, no card looked at yet: the logo (YWC-3). Move onto a card: its Card View; back to the empty zone: that card stays."
+    ],
+    "4": [
+     "us-end-menu.ss",
+     "'End your turn?' up: the second screen doesn't change (logo here, YWC-3). Answer YES: the logo through the opponent's whole turn, whatever card it shows or attacks with (YWC-8); when your turn comes round the logo stays through the Draw Phase, and after you draw the card's Card View returns (YWC-1)."
+    ],
+    "5": [
+     "us-draw-hand.ss",
+     "Draw Phase before drawing, the cursor already on a hand card (Fissure): its Card View (YWC-1). Move it to the Deck: the card stays; A on the Deck draws; the drawn card's Card View follows when the cursor is on it."
+    ],
+    "6": [
+     "us-deck-mode.ss",
+     "Edit Deck's Deck mode, cursor on Blue-Eyes White Dragon: its Detail (YWC-2). Move the cursor down: each card's Detail follows."
+    ],
+    "7": [
+     "us-deck-select.ss",
+     "Deck select list: the logo (YWC-3/4; A, A opens Deck mode on the hidden copy, nothing taken). Press A, A yourself to reach Deck mode (as slot 6)."
+    ],
+    "8": [
+     "us-title.ss",
+     "The title screen: the logo, the same picture as the title's lettering (YWC-4, YWC-5)."
+    ],
+    "9": [
+     "us-opp-turn.ss",
+     "In the opponent's turn (its Goblin Attack Force is named in the info bar): the logo, not that card (YWC-8). Let it play on, then your turn: the logo until you draw and the cursor is on a card."
+    ]
+   },
+   "Yu-Gi-Oh! Duel Monsters International 2 (Japan) (En,Ja)": {
+    "1": [
+     "jp-opp-turn.ss",
+     "The opponent's turn (the game itself shows its summoned card large): the logo on the second screen (YWC-8). Let it play on to your turn: the logo until the cursor is on a card."
+    ],
+    "2": [
+     "jp-binder.ss",
+     "The card binder (Volume.1): another screen, the logo (YWC-4)."
+    ],
+    "3": [
+     "jp-deck-select.ss",
+     "Deck select, the deck list: the logo (YWC-4). Move into the cards (right) and A, A: their Detail, as slot 4."
+    ],
+    "4": [
+     "jp-deck-select-cards.ss",
+     "Deck select with the cursor in a deck's cards (Deck mode): the Detail of the card under it (YWC-2). Move the cursor: the page follows."
+    ],
+    "5": [
+     "jp-hand-predraw.ss",
+     "Draw Phase before drawing, the cursor on a hand card: its Card View (YWC-1). Move to the Deck: the card stays; A on the Deck draws."
+    ],
+    "6": [
+     "jp-commands.ss",
+     "A hand card's commands open (詳細表示): its Card View (YWC-1)."
+    ],
+    "7": [
+     "jp-end-menu.ss",
+     "'End your turn?' up: the second screen doesn't change (logo here). Answer はい: the logo through the opponent's turn (YWC-8)."
+    ],
+    "8": [
+     "jp-duel-start.ss",
+     "The duel field arriving, nothing named: the logo (YWC-3)."
+    ],
+    "9": [
+     "jp-title.ss",
+     "The title of a first start: the logo, the title's lettering (YWC-5, YWC-7)."
+    ]
+   }
+  },
+  "pokemon": {
+   "Pokemon - FireRed Version (USA, Europe)": {
+    "1": ["mid/BPRE.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"],
+    "2": ["battle/BPRE.ss", "A wild battle from the owner's own save: the Party stays up through the battle, no map (PK-4)"],
+    "3": ["fr-us-nopokemon.ss", "No Pokémon yet: the game's title logo, no Party or map (PK-1)"],
+    "4": ["fr-us-party.ss", "The Party, then the map (PK-2, PK-3)"]
+   },
+   "Pokemon - FireRed Version (USA, Europe) (Rev 1)": {
+    "1": ["mid/BPRE+rev1.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Feuerrote Edition (Germany)": {
+    "1": ["mid/BPRD.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"],
+    "2": ["fr-de-party.ss", "The Party, then the map (PK-2, PK-3)"]
+   },
+   "Pokemon - Version Rouge Feu (France)": {
+    "1": ["mid/BPRF.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Versione Rosso Fuoco (Italy)": {
+    "1": ["mid/BPRI.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Edicion Rojo Fuego (Spain)": {
+    "1": ["mid/BPRS.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pocket Monsters - FireRed (Japan)": {
+    "1": ["mid/BPRJ.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - LeafGreen Version (USA, Europe)": {
+    "1": ["mid/BPGE.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"],
+    "2": ["battle/BPGE.ss", "A wild battle from the owner's own save: the Party stays up through the battle, no map (PK-4)"],
+    "3": ["lg-us-party.ss", "The Party, then the map (PK-2, PK-3)"]
+   },
+   "Pokemon - LeafGreen Version (USA, Europe) (Rev 1)": {
+    "1": ["mid/BPGE+rev1.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"],
+    "2": ["lg-center-no-map.ss", "Early game in a Pokémon Center, no Town Map yet: the Party only (PK-2, PK-6)"],
+    "3": ["lg-given-map.ss", "The Town Map being handed over: the Party, then the map (PK-2, PK-3, PK-4)"],
+    "4": ["lg-with-map.ss", "Outside with the Town Map: the map comes up (PK-3, PK-4)"]
+   },
+   "Pokemon - Blattgruene Edition (Germany)": {
+    "1": ["mid/BPGD.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Version Vert Feuille (France)": {
+    "1": ["mid/BPGF.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Versione Verde Foglia (Italy)": {
+    "1": ["mid/BPGI.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Edicion Verde Hoja (Spain)": {
+    "1": ["mid/BPGS.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pocket Monsters - LeafGreen (Japan)": {
+    "1": ["mid/BPGJ.ss", "A real mid-game save (Cinnabar Island with the Town Map deep in the Key Items list): the Par): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Rubin-Edition (Germany)": {
+    "1": ["mid/AXVD.ss", "A real mid-game save (a Pokémon Center in Ever Grande City, Pokénav's map in full view): the): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Rubin-Edition (Germany) (Rev 1)": {
+    "1": ["mid/AXVD+rev1.ss", "A real mid-game save (a Pokémon Center in Ever Grande City, Pokénav's map in full view): the): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Ruby Version (USA, Europe)": {
+    "1": ["mid/AXVE.ss", "A real mid-game save (a Pokémon Center in Ever Grande City, Pokénav's map in full view): the): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"],
+    "2": ["battle/AXVE.ss", "A wild battle from the owner's own save: the Party stays up through the battle, no map (PK-4)"],
+    "3": ["ruby-us-party.ss", "The Party, then the map (PK-2, PK-3)"]
+   },
+   "Pokemon - Ruby Version (USA, Europe) (Rev 1)": {
+    "1": ["mid/AXVE+rev1.ss", "A real mid-game save (a Pokémon Center in Ever Grande City, Pokénav's map in full view): the): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Ruby Version (USA, Europe) (Rev 2)": {
+    "1": ["mid/AXVE+rev2.ss", "A real mid-game save (a Pokémon Center in Ever Grande City, Pokénav's map in full view): the): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Version Rubis (France) (Rev 1)": {
+    "1": ["mid/AXVF+rev1.ss", "A real mid-game save (a Pokémon Center in Ever Grande City, Pokénav's map in full view): the): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Versione Rubino (Italy)": {
+    "1": ["mid/AXVI.ss", "A real mid-game save (a Pokémon Center in Ever Grande City, Pokénav's map in full view): the): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Versione Rubino (Italy) (Rev 1)": {
+    "1": ["mid/AXVI+rev1.ss", "A real mid-game save (a Pokémon Center in Ever Grande City, Pokénav's map in full view): the): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pocket Monsters - Ruby (Japan)": {
+    "1": ["mid/AXVJ.ss", "A real mid-game save (a Pokémon Center in Ever Grande City, Pokénav's map in full view): the): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"],
+    "2": ["ruby-jp-party.ss", "The Party, then the map (PK-2, PK-3)"]
+   },
+   "Pokemon - Edicion Rubi (Spain)": {
+    "1": ["mid/AXVS.ss", "A real mid-game save (a Pokémon Center in Ever Grande City, Pokénav's map in full view): the): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Edicion Rubi (Spain) (Rev 1)": {
+    "1": ["mid/AXVS+rev1.ss", "A real mid-game save (a Pokémon Center in Ever Grande City, Pokénav's map in full view): the): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Saphir-Edition (Germany)": {
+    "1": ["mid/AXPD.ss", "A real mid-game save (the Oldale Town Pokémon Center, Pokénav's map in zoom view): the Party): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Saphir-Edition (Germany) (Rev 1)": {
+    "1": ["mid/AXPD+rev1.ss", "A real mid-game save (the Oldale Town Pokémon Center, Pokénav's map in zoom view): the Party): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Sapphire Version (USA, Europe)": {
+    "1": ["mid/AXPE.ss", "A real mid-game save (the Oldale Town Pokémon Center, Pokénav's map in zoom view): the Party): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"],
+    "2": ["battle/AXPE.ss", "A wild battle from the owner's own save: the Party stays up through the battle, no map (PK-4)"],
+    "3": ["sapphire-us-party.ss", "The Party, then the map (PK-2, PK-3)"]
+   },
+   "Pokemon - Sapphire Version (USA, Europe) (Rev 1)": {
+    "1": ["mid/AXPE+rev1.ss", "A real mid-game save (the Oldale Town Pokémon Center, Pokénav's map in zoom view): the Party): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Sapphire Version (USA, Europe) (Rev 2)": {
+    "1": ["mid/AXPE+rev2.ss", "A real mid-game save (the Oldale Town Pokémon Center, Pokénav's map in zoom view): the Party): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Version Saphir (France)": {
+    "1": ["mid/AXPF.ss", "A real mid-game save (the Oldale Town Pokémon Center, Pokénav's map in zoom view): the Party): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Version Saphir (France) (Rev 1)": {
+    "1": ["mid/AXPF+rev1.ss", "A real mid-game save (the Oldale Town Pokémon Center, Pokénav's map in zoom view): the Party): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Versione Zaffiro (Italy)": {
+    "1": ["mid/AXPI.ss", "A real mid-game save (the Oldale Town Pokémon Center, Pokénav's map in zoom view): the Party): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Versione Zaffiro (Italy) (Rev 1)": {
+    "1": ["mid/AXPI+rev1.ss", "A real mid-game save (the Oldale Town Pokémon Center, Pokénav's map in zoom view): the Party): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pocket Monsters - Sapphire (Japan)": {
+    "1": ["mid/AXPJ.ss", "A real mid-game save (the Oldale Town Pokémon Center, Pokénav's map in zoom view): the Party): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Edicion Zafiro (Spain)": {
+    "1": ["mid/AXPS.ss", "A real mid-game save (the Oldale Town Pokémon Center, Pokénav's map in zoom view): the Party): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Edicion Zafiro (Spain) (Rev 1)": {
+    "1": ["mid/AXPS+rev1.ss", "A real mid-game save (the Oldale Town Pokémon Center, Pokénav's map in zoom view): the Party): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Smaragd-Edition (Germany)": {
+    "1": ["mid/BPED.ss", "A real mid-game save (Route 117, Pokénav map in full view): the Party, then the map): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Emerald Version (USA, Europe)": {
+    "1": ["mid/BPEE.ss", "A real mid-game save (Route 117, Pokénav map in full view): the Party, then the map): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"],
+    "2": ["battle/BPEE.ss", "A wild battle from the owner's own save: the Party stays up through the battle, no map (PK-4)"],
+    "3": ["emerald-us-party.ss", "The Party, then the map (PK-2, PK-3)"]
+   },
+   "Pokemon - Version Emeraude (France)": {
+    "1": ["mid/BPEF.ss", "A real mid-game save (Route 117, Pokénav map in full view): the Party, then the map): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Versione Smeraldo (Italy)": {
+    "1": ["mid/BPEI.ss", "A real mid-game save (Route 117, Pokénav map in full view): the Party, then the map): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pocket Monsters - Emerald (Japan)": {
+    "1": ["mid/BPEJ.ss", "A real mid-game save (Route 117, Pokénav map in full view): the Party, then the map): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   },
+   "Pokemon - Edicion Esmeralda (Spain)": {
+    "1": ["mid/BPES.ss", "A real mid-game save (Route 117, Pokénav map in full view): the Party, then the map): the Party, then the game's region map after about five seconds, turning every five (PK-2, PK-3)"]
+   }
+  },
+  "breath-of-fire-ii": {
+   "Breath of Fire II (USA)": {
+    "1": ["us-field.ss", "Walking about in a town: the party overview (zenny, levels, HP, AP, experience) (BOF2-3)"],
+    "2": ["us-dialogue.ss", "A conversation up: the party overview stays (BOF2-3, BOF2-5)"],
+    "3": ["us-menu.ss", "The camp menu open on the game screen: the party overview, once (BOF2-6)"],
+    "4": ["us-menuitem.ss", "A menu page open (Item): the party overview, not the page (BOF2-6)"],
+    "5": ["us-battle.ss", "A battle loaded straight in: the logo. Load slot 1 first, wait for the overview, then this one: the overview stays (BOF2-4)"],
+    "6": ["us-title.ss", "The title: the logo (BOF2-1, BOF2-2)"],
+    "7": ["us-filemenu.ss", "The file menu: the logo (BOF2-2, BOF2-5)"],
+    "8": ["us-world.ss", "The overworld: the world map with the marker (BOF2-3)"],
+    "9": ["us-worldmap.ss", "START's world map open on the game screen: the second screen shows the same map as walking about (BOF2-5)"]
+   },
+   "Breath of Fire II (Europe)": {
+    "1": ["eu-field.ss", "Walking about in a town: the party overview (zenny, levels, HP, AP, experience) (BOF2-3)"],
+    "2": ["eu-dialogue.ss", "A conversation up: the party overview stays (BOF2-3, BOF2-5)"],
+    "3": ["eu-menu.ss", "The camp menu open on the game screen: the party overview, once (BOF2-6)"],
+    "4": ["eu-menuitem.ss", "A menu page open (Item): the party overview, not the page (BOF2-6)"],
+    "5": ["eu-battle.ss", "A battle loaded straight in: the logo. Load slot 1 first, wait for the overview, then this one: the overview stays (BOF2-4)"],
+    "6": ["eu-title.ss", "The title: the logo (BOF2-1, BOF2-2)"],
+    "7": ["eu-filemenu.ss", "The file menu: the logo (BOF2-2, BOF2-5)"],
+    "8": ["eu-world.ss", "The overworld: the world map with the marker (BOF2-3)"],
+    "9": ["eu-worldmap.ss", "START's world map open on the game screen: the second screen shows the same map as walking about (BOF2-5)"]
+   },
+   "Breath of Fire II - Shimei no Ko (Japan)": {
+    "1": ["jp-field.ss", "Walking about in a town: the party overview (zenny, levels, HP, AP, experience) (BOF2-3)"],
+    "2": ["jp-dialogue.ss", "A conversation up: the party overview stays (BOF2-3, BOF2-5)"],
+    "3": ["jp-menu.ss", "The camp menu open on the game screen: the party overview, once (BOF2-6)"],
+    "4": ["jp-menuitem.ss", "A menu page open (Item): the party overview, not the page (BOF2-6)"],
+    "5": ["jp-battle.ss", "A battle loaded straight in: the logo. Load slot 1 first, wait for the overview, then this one: the overview stays (BOF2-4)"],
+    "6": ["jp-title.ss", "The title: the logo (BOF2-1, BOF2-2)"],
+    "7": ["jp-filemenu.ss", "The file menu: the logo (BOF2-2, BOF2-5)"],
+    "8": ["jp-world.ss", "The overworld: the world map with the marker (BOF2-3)"],
+    "9": ["jp-worldmap.ss", "START's world map open on the game screen: the second screen shows the same map as walking about (BOF2-5)"]
+   }
+  },
+  "kirby-and-the-amazing-mirror": {
+   "Kirby & The Amazing Mirror (USA)": {
+    "1": [
+     "us-hub.ss",
+     "the Rainbow Route hub early on (one room found): the Area map, the HUD on the game screen (KAM-2, KAM-3, KAM-4)"
+    ],
+    "2": [
+     "us-hub-full.ss",
+     "the hub with every map found: the whole Area map, no prompts, tabs or scroll arrows (KAM-2, KAM-3)"
+    ],
+    "3": [
+     "us-hub-door.ss",
+     "at the hub's golden mirror: press UP to go through; the Area map is taken again with the new room (KAM-2)"
+    ],
+    "4": [
+     "us-hub-paused.ss",
+     "saved with the game's own pause screen open: the logo; close it and the Area map comes (KAM-5, KAM-6, KAM-2)"
+    ],
+    "5": [
+     "us-tutorial.ss",
+     "the tutorial at the start (no map yet): the logo (KAM-5)"
+    ],
+    "6": [
+     "us-title.ss",
+     "the title: the logo (KAM-1, KAM-5)"
+    ]
+   },
+   "Kirby & The Amazing Mirror (Europe) (En,Fr,De,Es,It)": {
+    "1": [
+     "eu-map-area.ss",
+     "Europe: saved with the pause screen open on its Area map page: the logo (KAM-5, KAM-6)"
+    ],
+    "2": [
+     "eu-map-world.ss",
+     "Europe: saved with the pause screen open on its World map page: the logo (KAM-5, KAM-6)"
+    ],
+    "3": [
+     "eu-tutorial.ss",
+     "Europe: the tutorial at the start: the logo (KAM-5)"
+    ],
+    "4": [
+     "eu-select.ss",
+     "Europe: the file select: the logo (KAM-5)"
+    ],
+    "5": [
+     "eu-title.ss",
+     "Europe: the title: the logo (KAM-1, KAM-5)"
+    ]
+   },
+   "Hoshi no Kirby - Kagami no Daimeikyuu (Japan) (Rev 1)": {
+    "1": [
+     "jp-map-area.ss",
+     "Japan: saved with the pause screen open on its Area map page: the logo (KAM-5, KAM-6)"
+    ],
+    "2": [
+     "jp-map-world.ss",
+     "Japan: saved with the pause screen open on its World map page: the logo (KAM-5, KAM-6)"
+    ],
+    "3": [
+     "jp-tutorial.ss",
+     "Japan: the tutorial at the start: the logo (KAM-5)"
+    ],
+    "4": [
+     "jp-select.ss",
+     "Japan: the file select: the logo (KAM-5)"
+    ],
+    "5": [
+     "jp-title.ss",
+     "Japan: the title: the logo (KAM-1, KAM-5)"
+    ]
+   }
+  },
+  "kirby-nightmare-in-dream-land": {
+   "Kirby - Nightmare in Dream Land (USA)": {
+    "1": [
+     "us-level.ss",
+     "Vegetable Valley, no copy ability: the pause page's tip about copying; the HUD on the game screen (KND-2, KND-3)"
+    ],
+    "2": [
+     "us-spark.ss",
+     "Kirby with Spark: the Spark page (KND-2)"
+    ],
+    "3": [
+     "us-landed.ss",
+     "Kirby swallows a Sparky (LEFT, B, DOWN): the Spark page within about a third of a second (KND-2)"
+    ],
+    "4": [
+     "us-hub.ss",
+     "the hub of doors: the logo (KND-4)"
+    ],
+    "5": [
+     "us-card.ss",
+     "Vegetable Valley's title card: the logo (KND-4)"
+    ],
+    "6": [
+     "us-title.ss",
+     "the title: the logo (KND-1, KND-4)"
+    ]
+   },
+   "Kirby - Nightmare in Dream Land (Europe) (En,Fr,De,Es,It)": {
+    "1": [
+     "eu-level.ss",
+     "Europe: Vegetable Valley, no copy ability: the pause page's tip about copying (KND-2, KND-3)"
+    ],
+    "2": [
+     "eu-spark.ss",
+     "Europe: Kirby with Spark: the Spark page (KND-2)"
+    ],
+    "3": [
+     "eu-pause-beam.ss",
+     "Europe: the game's own pause page open with Beam: the logo at half strength, no fade (KND-5)"
+    ],
+    "4": [
+     "eu-spark-paused.ss",
+     "Europe: the game's own pause page open with Spark: the logo at half strength (KND-5)"
+    ],
+    "5": [
+     "eu-hub.ss",
+     "Europe: the hub of doors: the logo (KND-4)"
+    ],
+    "6": [
+     "eu-card.ss",
+     "Europe: the level's title card: the logo (KND-4)"
+    ],
+    "7": [
+     "eu-select.ss",
+     "Europe: the file select: the logo (KND-4)"
+    ],
+    "8": [
+     "eu-title.ss",
+     "Europe: the title: the logo (KND-1, KND-4)"
+    ]
+   },
+   "Hoshi no Kirby - Yume no Izumi Deluxe (Japan)": {
+    "1": [
+     "jp-level.ss",
+     "Japan: Vegetable Valley, no copy ability: the pause page's tip about copying (KND-2, KND-3)"
+    ],
+    "2": [
+     "jp-spark.ss",
+     "Japan: Kirby with Spark: the Spark page (KND-2)"
+    ],
+    "3": [
+     "jp-pause-beam.ss",
+     "Japan: the game's own pause page open with Beam: the logo at half strength, no fade (KND-5)"
+    ],
+    "4": [
+     "jp-spark-paused.ss",
+     "Japan: the game's own pause page open with Spark: the logo at half strength (KND-5)"
+    ],
+    "5": [
+     "jp-hub.ss",
+     "Japan: the hub of doors: the logo (KND-4)"
+    ],
+    "6": [
+     "jp-card.ss",
+     "Japan: the level's title card: the logo (KND-4)"
+    ],
+    "7": [
+     "jp-select.ss",
+     "Japan: the file select: the logo (KND-4)"
+    ],
+    "8": [
+     "jp-title.ss",
+     "Japan: the title: the logo (KND-1, KND-4)"
+    ]
+   }
+  },
+  "f-zero-climax": {
+   "F-Zero - Climax (Japan)": {
+    "1": [
+     "jp-race.ss",
+     "Grand Prix, Mute City: the HUD on the second screen, RANK bottom left of the game screen, the course map whole and twice as big (FZC-2, FZC-3, FZC-4)"
+    ],
+    "2": [
+     "jp-prefinish.ss",
+     "the final lap to the line: the HUD stays on the second screen past the finish; then the logo (FZC-4, FZC-6)"
+    ],
+    "3": [
+     "jp-results.ss",
+     "the RESULTS over the track: the logo (FZC-6)"
+    ],
+    "4": [
+     "jp-card.ss",
+     "the course card, then the fly-in with its name: the logo (FZC-6)"
+    ],
+    "5": [
+     "jp-menu.ss",
+     "the mode select: the logo (FZC-1, FZC-6)"
+    ]
+   },
+   "F-Zero Climax English Patch 1.1": {
+    "1": [
+     "en-race.ss",
+     "the English Patch 1.1 (a patched ROM named exactly as this): the race HUD as in the Japanese game (FZC-9)"
+    ],
+    "2": [
+     "en-menu.ss",
+     "its mode select: the translation's own logo (FZC-9)"
+    ]
+   }
+  },
+  "pokemon-mystery-dungeon-red-rescue-team": {
+   "Pokemon Mystery Dungeon - Red Rescue Team (USA, Australia)": {
+    "1": [
+     "walk.ss",
+     "Tiny Woods B1F: the status line centred at the top of the second screen, the map below it, the dot blinking; the field alone on the game screen with a black line down its left edge (PMD-2). Walk about: the map stays live"
+    ],
+    "2": [
+     "menu-blue.ss",
+     "Your bug report (Tiny Woods B2F, blue windows): open and close the menu with B over and over: its windows only ever on the game screen, never a flash of them on the second (PMD-3)"
+    ],
+    "3": [
+     "menuhp.ss",
+     "A menu open with HP down. Load slot 1 first, then this: the status line on the second screen shows the lower HP over the map kept from slot 1 (PMD-3). Loaded on its own: the status line alone on black until the menu closes (known issue)"
+    ],
+    "4": [
+     "stairs.ss",
+     "Beside the stairs: step left onto them and take them (A on Proceed): the floor's map stays through the fade and the new floor's banner, no windows of the stairs menu on the second screen (PMD-3)"
+    ],
+    "5": [
+     "map.ss",
+     "The game's own floor-map view on (game screen black): SELECT turns it off and the field comes back (PMD-4). Then SELECT on the field does nothing"
+    ],
+    "6": [
+     "mapoff.ss",
+     "The game's Map setting at Off: the status line alone on the second screen (known issue)"
+    ],
+    "7": [
+     "mapshade.ss",
+     "The game's Map setting at Shade: the map dithered as the game draws it (known issue)"
+    ],
+    "8": [
+     "town.ss",
+     "The guild, outside a dungeon: the logo at half strength on dark grey (PMD-5)"
+    ]
+   },
+   "Pokemon Mystery Dungeon - Red Rescue Team (Europe) (En,Fr,De,Es,It)": {
+    "1": [
+     "eu-walk.ss",
+     "Europe, Tiny Woods B1F (in English): the status line centred and the map on the second screen, the field alone with its black left edge; B opens and closes the menu with no flash (PMD-2, PMD-3)"
+    ],
+    "2": [
+     "eu-story.ss",
+     "Europe, the story before the dungeon: the logo (PMD-5). Load slot 1 first, then this: the map goes after about a third of a second"
+    ]
+   },
+   "Pokemon Fushigi no Dungeon - Aka no Kyuujotai (Japan)": {
+    "1": [
+     "jp-walk.ss",
+     "Japan, Tiny Woods B1F: the status line centred and the map on the second screen, the field alone with its black left edge; B opens and closes the menu with no flash (PMD-2, PMD-3)"
+    ],
+    "2": [
+     "jp-story.ss",
+     "Japan, the story before the dungeon: the logo (PMD-5). Load slot 1 first, then this: the map goes after about a third of a second"
+    ]
+   }
+  },
+  "dk-king-of-swing": {
+   "DK - King of Swing (USA)": {
+    "1": ["us-level.ss", "The first real level: the game with its hearts on the bottom screen, the trees and pegs above it on the top one, one tall view moving with the camera (DKKS-3). Press START: the pause menu on the bottom screen, the level stays on the top one with no black frame. Then Return to Map: the world map on the top screen and the logo on the bottom (DKKS-2)"],
+    "2": ["us-tutorial-climb.ss", "Partway up the tutorial's pegboard: the pegs and bananas above the game's screen go on, on the top screen; climb up and down and they move with the game's camera, no tearing or jumps (DKKS-3)"],
+    "3": ["us-tutorial-cross.ss", "Watch the moment it loads: DK climbs past the top of the game's screen with the camera stopped, split between the two screens for a moment, then on the top screen climbing on (DKKS-4)"],
+    "4": ["us-level-above.ss", "A level whose top is less than a screen up: DK above the camera's top stop, on the top screen in the sky, not vanished (DKKS-4)"],
+    "5": ["us-room-change.ss", "The tutorial moving to its next room: both screens go black and the room fades in on the bottom screen, the level above coming back on the top; the logo never flashes up in between (DKKS-3)"],
+    "6": ["us-tutorial.ss", "The tutorial's ground: the hearts and bananas only on the bottom screen, and when Cranky speaks (A moves him on), his speech bubble only there too, never twice (DKKS-3)"],
+    "7": ["us-bug-wide.ss", "A level wider than the screen: climb right and up; the top screen's right edge always shows the level, never a black bar. A good one for the speed check: Show FPS on, 60 with no stutter (DKKS-3, by hand)"],
+    "8": ["us-level-ice.ss", "An ice level whose backgrounds the game loads once: the icy waterfall goes on above the game's screen, not black (DKKS-3)"],
+    "9": ["us-jungle-jam.ss", "A Jungle Jam scene: the game on the top screen and the logo on the bottom, no tall view (DKKS-2)"]
+   },
+   "DK - King of Swing (Europe) (En,Fr,De,Es,It)": {
+    "1": ["eu-level.ss", "Europe (English): the first level, the level above on the top screen as in the USA's slot 1 (DKKS-3)"],
+    "2": ["eu-level-above.ss", "Europe: DK above the camera's top stop, on the top screen in the sky (DKKS-4)"],
+    "3": ["eu-room-change.ss", "Europe: the tutorial's next room, black and fading in, the logo never in between (DKKS-3)"],
+    "4": ["eu-map.ss", "Europe: the world map on the top screen, the logo (the USA's lettering) on the bottom (DKKS-1, DKKS-2)"],
+    "5": ["eu-title.ss", "Europe: the title, the logo on the second screen (DKKS-2)"],
+    "6": ["eu-file.ss", "Europe: the file select, the logo (DKKS-2)"]
+   },
+   "Bura Bura Donkey (Japan)": {
+    "1": ["jp-level.ss", "Japan: the first level, the level above on the top screen (DKKS-3)"],
+    "2": ["jp-level-above.ss", "Japan: DK above the camera's top stop, on the top screen in the sky (DKKS-4)"],
+    "3": ["jp-room-change.ss", "Japan: the tutorial's next room, black and fading in, the logo never in between (DKKS-3)"],
+    "4": ["jp-map.ss", "Japan: the world map on the top screen, the logo (ぶらぶらドンキー on its plank, no monkey) on the bottom (DKKS-1, DKKS-2)"],
+    "5": ["jp-title.ss", "Japan: the title, the logo on the second screen (DKKS-2)"],
+    "6": ["jp-file.ss", "Japan: the file select, the logo (DKKS-2)"]
+   }
+  },
+  "cruisn-velocity": {
+   "Cruis'n Velocity (USA, Europe)": {
+    "1": ["title.ss", "The title: the logo alone, at half strength on dark grey (CRV-1, CRV-5)"],
+    "2": ["main-menu.ss", "The main menu: the logo (CRV-5)"],
+    "3": ["race-intro.ss", "The race intro page: the logo. Press A: still the logo over VEGAS / FREESTYLE, then the time box and the lap box slide in on the second screen as the lights come up (CRV-2, CRV-5)"],
+    "4": ["race-countdown-red.ss", "The start lights: time 00 00 00 and LAP 1/4 on the second screen over the logo on black; the lights, speed, turbos, gear and rev bar stay on the game screen, and there's no time or lap box there (CRV-2, CRV-3)"],
+    "5": ["race-lap1-driving.ss", "Driving on lap 1, time running on the second screen. START: PAUSED on the game screen, the time held on the second; CONTINUE carries on with it live. Again with QUIT and YES: the logo once the main menu is up (CRV-4, CRV-5). Also try layout single: the boxes back on the game screen (CRV-6)"],
+    "6": ["race-finish.ss", "The Amateur Cup's first race, lap 4 of 4 in the tunnel, about ten seconds from the line (laps 30:38, 28:58, 27:04). Drive on to the line: from it, the time box shows the race's total (02 05 45 if the last lap is 39:45, as the results page will say) and LAP 4/4, through the flag and the results page, never 00 00 00. Press A: the cup standings show the logo; the next race's time comes back live from its lights (CRV-7, CRV-5, CRV-2)"],
+    "7": ["race-finish-1st.ss", "A Freestyle race set up so that its last lap ends at the start line (laps 1-3 written into the state: 30:20, 28:15, 27:20). Hold A from the load: from the line the time box shows 01 37 00 (A held at once) and LAP 4/4 through the flag and the results, which misprint the total as 01:36:1:0. Press A: 1ST PLACE standings and RACE ANOTHER TRACK show the logo; YES and the next race's time comes back live (CRV-7, CRV-5)"]
+   }
+  },
+  "densetsu-no-stafy": {
+   "Densetsu no Stafy (Japan)": {
+    "1": ["jp-play.ss", "The first stage: the HUD (face left, hearts middle, pearls and TOTAL right) along the top of the second screen on black, the logo in the middle; none of it on the game screen (STF-2, STF-3). Then START: the logo on dark grey while the pause screen is open, at once, no fade; close it: the HUD back on black at once (STF-4)"],
+    "2": ["jp-sign.ss", "At a signpost: its label stays on the game screen, the HUD on the second screen (STF-3)"],
+    "3": ["jp-title.ss", "The title: the logo at half strength on dark grey (STF-1, STF-5)"]
+   },
+   "The Legendary Starfy v1.1 (Starfy Translation Team)": {
+    "1": ["leg-play.ss", "The Legendary Starfy (a patched ROM named exactly as this): the first stage, the HUD as in the Japanese game, in English (STF-6)"],
+    "2": ["leg-file.ss", "Its file select: THE LEGENDARY STARFY logo on dark grey (STF-5, STF-6)"]
+   },
+   "Starfy Origins v1.1 (Starfy Translation Team)": {
+    "1": ["origins-play.ss", "Starfy Origins (a patched ROM named exactly as this): the first stage, the HUD; its logo has ORIGINS under the title (STF-6)"]
+   },
+   "Densetsu no Starfy v1.1 (Starfy Translation Team; Japanese names kept)": {
+    "1": ["densetsu-play.ss", "Densetsu no Starfy (a patched ROM named exactly as this): the first stage, the HUD (STF-6)"]
+   }
+  },
+  "densetsu-no-stafy-2": {
+   "Densetsu no Stafy 2 (Japan)": {
+    "1": ["jp-play.ss", "The first stage: the HUD (face left, hearts middle, pearls and TOTAL right) along the top of the second screen on black, the logo in the middle; none of it on the game screen, on the same rows as in the first game (ST2-2, ST2-3). Then START: the logo on dark grey while the pause screen is open (any tab), at once; close it: the HUD back on black at once (ST2-4)"],
+    "2": ["jp-title.ss", "The title: the logo at half strength on dark grey (ST2-1, ST2-5)"]
+   },
+   "The Legendary Starfy 2 English v0.9.9 (Starfy translation patches)": {
+    "1": ["en-play.ss", "The English patch (a patched ROM named exactly as this): the first stage, the HUD as in the Japanese game (ST2-6)"],
+    "2": ["en-file.ss", "Its file select: its own logo on dark grey (ST2-5, ST2-6)"]
+   }
+  },
+  "densetsu-no-stafy-3": {
+   "Densetsu no Stafy 3 (Japan) (Rev 1)": {
+    "1": ["jp-play.ss", "The first stage: the HUD (face left, hearts middle, pearls and TOTAL right) along the top of the second screen on black, the logo in the middle; none of it on the game screen, on the same rows as in the other two games (ST3-2, ST3-3). Then START: the logo on dark grey while the pause screen is open (Hint tab, lists, Stuff page), at once; close it: the HUD back on black at once (ST3-4)"],
+    "2": ["jp-conv.ss", "The first stage's opening conversation: the logo on dark grey; tap A through it: still the logo through the walk-off, then the black and the HUD arrive together (ST3-5, ST3-2)"],
+    "3": ["jp-play.ss", "The same stage: walk to a signpost and read its board: the board whole on the game screen (its L R and B prompts too), the logo alone on black on the second screen; leave it: the HUD back on the second screen (ST3-3, ST3-2)"],
+    "4": ["jp-title.ss", "The title: the logo at half strength on dark grey (ST3-1, ST3-5)"]
+   },
+   "Densetsu no Stafy 3 (Japan)": {
+    "1": ["rev0-play.ss", "The first release (a ROM named exactly as this, not Rev 1): the first stage, the HUD as on Rev 1; START and back as slot 1 of Rev 1 (ST3-2, ST3-4)"],
+    "2": ["rev0-conv.ss", "The first release's opening conversation: the logo on dark grey; tap A through it: the black and the HUD arrive together after the walk-off (ST3-5)"]
+   },
+   "The Legendary Starfy 3 English v1.0.5 (Starfy translation patches)": {
+    "1": ["en-play.ss", "The English patch (a patched ROM named exactly as this): the first stage, the HUD as in the Japanese game (ST3-6)"],
+    "2": ["en-talk-before.ss", "Just before a conversation with Moe: tap A through it: the logo alone on black while he talks and the HUD is hidden, then the HUD back along the top, never on the game screen (ST3-2)"],
+    "3": ["en-conv.ss", "Its opening conversation: as slot 2 of Rev 1 (ST3-5, ST3-6)"],
+    "4": ["en-file.ss", "Its file select: THE LEGENDARY STARFY 3 logo on dark grey (ST3-5, ST3-6)"]
+   }
+  },
+  "mario-party-advance": {
+   "Mario Party Advance (USA)": {
+    "1": ["board.ss", "A turn's start on the board: the Map, then Quest Data five seconds later, in turn; no hints, cursor ring, arrows or name on the bar; the HUD stays on the game screen (MPA-2, MPA-3, MPA-4). Then R, A: the game's own Map, the logo; B, B: the logo a second more, then the pages (MPA-6)"],
+    "2": ["board-first-use.ss", "A board where R and L haven't been pressed yet: the pages come anyway; press R or L: the game screen shows its first-use boxes (MPA-8)"],
+    "3": ["walking.ss", "The car walking: the pages; the car on the Map a second or two behind (MPA-2)"],
+    "4": ["stop-prompt.ss", "A 'stop here?' prompt loaded straight in: logo (MPA-7). Load slot 1 first, wait for the pages, then this: the pages stay (MPA-5)"],
+    "5": ["menu.ss", "The L menu open. Load slot 1 first, wait for the pages, then this: the pages stay, still taking turns (MPA-5)"],
+    "6": ["scene.ss", "A story scene in a house. Load slot 1 first, then this: the pages stay (MPA-5)"],
+    "7": ["own-quest.ss", "The game's own Quest Data open: logo, not the same page twice (MPA-6); B to close it: the logo a second more, then the pages"],
+    "8": ["main-menu.ss", "The main menu: logo (MPA-7); Shroom City again: new pages once the board is free"],
+    "9": ["title.ss", "The title: logo (MPA-7)"]
+   },
+   "Mario Party Advance (Europe) (En,Fr,De,Es,It)": {
+    "1": ["eur-board-first-use.ss", "English, a new file's first turn: the Map and Quest Data in turn, without hints, cursor or arrows (MPA-2, MPA-3, MPA-8)"],
+    "2": ["eur-fr-board-first-use.ss", "French, a new file's first turn: the same in French (MPA-2, MPA-3)"],
+    "3": ["eur-own-quest.ss", "The game's own Quest Data open: logo, with its TM (MPA-6, MPA-1)"],
+    "4": ["eur-title.ss", "The title: logo (MPA-7)"]
+   },
+   "Mario Party Advance (Japan)": {
+    "1": ["jpn-board-first-use.ss", "A new file's first turn: the Map and Quest Data in turn, without hints, cursor or arrows (MPA-2, MPA-3, MPA-8)"],
+    "2": ["jpn-own-map.ss", "The game's own Map open: logo in Japanese lettering (MPA-6, MPA-1)"],
+    "3": ["jpn-own-quest.ss", "The game's own Quest Data open: logo (MPA-6)"],
+    "4": ["jpn-title.ss", "The title: logo (MPA-7)"]
+   }
+  },
+  "shantae-advance-risky-revolution": {
+   "Shantae Advance - Risky Revolution (World) (Limited Run Games)": {
+    "1": [
+     "play.ss",
+     "The first area: the held item's circle with the magic bar and the hearts at the top left, the gems with the dance indicator at the top right of the second screen, on black with the logo in the middle; none of them on the game screen (SAR-3, SAR-4). Then START: the logo on dark grey while the pause screen is open and closing, no fade; START again: the HUD back on black at once (SAR-6)"
+    ],
+    "2": [
+     "sign.ss",
+     "Beside a signpost, its B prompt on the game screen: press B, the HUD slides off the second screen's top and the logo goes to half strength on dark grey; read the talk out with A, the HUD slides back down (SAR-5)"
+    ],
+    "3": [
+     "boss.ss",
+     "Risky's airship: the HUD on the second screen, the airship's top whole on the game screen where the gem counter was (SAR-3, SAR-4)"
+    ],
+    "4": [
+     "title.ss",
+     "The title: the logo at half strength on dark grey (SAR-7); the game list shows the cartridge with the supported games (SAR-2)"
+    ]
+   }
+  },
+  "mario-pinball-land": {
+   "Mario Pinball Land (USA, Australia)": {
+    "1": [
+     "title.ss",
+     "The title: the logo at half strength on dark grey, the game screen as the game draws it (MPL-1, MPL-5)"
+    ],
+    "2": [
+     "play.ss",
+     "The Fun Fair, a ball just started: the whole HUD on the second screen as when paused (stars, score, lives, coins, blue coins, B button, item slot) on black with the logo in the middle, none of it on the game screen. After a few seconds the game slides the score, lives and blue coins off: they stay on the second screen (MPL-2, MPL-3). Leave it about 30 s: the ball drains down the blue pipe on the game screen, then the logo at half strength through the sphere and the ball bonus screen (MPL-5)"
+    ],
+    "3": [
+     "paused.ss",
+     "Paused: PAUSED, CONTINUE and SAVE & QUIT on the game screen over the room, the HUD still on the second screen (MPL-4)"
+    ],
+    "4": [
+     "toad.ss",
+     "Toad runs past the bottom right corner in the first second: he stays on the game screen, nothing of him on the second (MPL-6)"
+    ],
+    "5": [
+     "roulette.ss",
+     "The item roulette slides down: its frame, items and A button on the game screen, only the item slot's frame on the second. Press A: the chosen item (an egg) lands in the slot on the second screen, not on the game screen (MPL-6)"
+    ],
+    "6": [
+     "pipe.ss",
+     "After a boss, the ball heading for a ? block: flip it with R as it comes down the right side (about 1 s in). The pipe it gives falls down the right edge of the second screen into the slot, never on the game screen (MPL-6)"
+    ],
+    "7": [
+     "time-attack.ss",
+     "Time Attack: the HUD on the second screen with the timer at the top right, the stars, coins and blue coins with it, no lives; after about 4 s the game slides the stars and coins off, and they stay on the second screen (MPL-7)"
+    ],
+    "8": [
+     "shop.ss",
+     "Toad's shop: the HUD on the second screen, the price with its A and B hints on the game screen (MPL-4)"
+    ],
+    "9": [
+     "bonus.ss",
+     "The ball bonus screen: the logo at half strength (MPL-5). Load slot 2 first, then this one: the HUD leaves the second screen at once rather than staying for half a second (the review's state-load fix)"
+    ]
+   },
+   "Super Mario Ball (Europe)": {
+    "1": [
+     "eu-title.ss",
+     "Europe's title: the logo (SUPER MARIO BALL) at half strength (MPL-1, MPL-5)"
+    ],
+    "2": [
+     "eu-play.ss",
+     "Europe's Fun Fair, a ball just started: the whole HUD on the second screen over the logo as when paused; after a few seconds the game slides the score, lives and blue coins off, and they stay on the second screen (MPL-2, MPL-3). Leave it about 30 s: the ball drains, then the logo at half strength through the sphere and the ball bonus screen (MPL-5)"
+    ],
+    "3": [
+     "eu-paused.ss",
+     "Europe: paused, the pause words on the game screen, the HUD on the second screen (MPL-4)"
+    ],
+    "4": [
+     "eu-toad.ss",
+     "Europe: Toad runs through the bottom left corner, then (keep the ball up with L and R) the bottom right one: he stays on the game screen (MPL-6)"
+    ],
+    "5": [
+     "eu-roulette.ss",
+     "Europe: the item roulette on the game screen, only the item slot's frame on the second; press A and the item lands in the slot on the second screen (MPL-6)"
+    ],
+    "6": [
+     "eu-shop.ss",
+     "Europe: Toad's shop, the price and its hints on the game screen, the HUD on the second (MPL-4)"
+    ],
+    "7": [
+     "eu-boss.ss",
+     "Europe: Bowser's room, the HUD on the second screen (MPL-2)"
+    ],
+    "8": [
+     "eu-target.ss",
+     "Europe: the target mini game, its counter in the middle of the game screen, the HUD on the second (MPL-2, MPL-4)"
+    ],
+    "9": [
+     "eu-boo.ss",
+     "Europe: the Boo room, the HUD on the second screen (MPL-2)"
+    ]
+   },
+   "Super Mario Ball (Japan)": {
+    "1": [
+     "jp-title.ss",
+     "Japan's title: the logo (SUPER MARIO BALL, with its katakana line) at half strength (MPL-1, MPL-5)"
+    ],
+    "2": [
+     "jp-play.ss",
+     "Japan's Fun Fair, a ball just started: the whole HUD on the second screen over the logo as when paused; after a few seconds the game slides the score, lives and blue coins off, and they stay on the second screen (MPL-2, MPL-3). Leave it about 30 s: the ball drains, then the logo at half strength through the sphere and the ball bonus screen (MPL-5)"
+    ],
+    "3": [
+     "jp-paused.ss",
+     "Japan: paused, the pause words (in Japanese) on the game screen, the HUD on the second screen (MPL-4)"
+    ],
+    "4": [
+     "jp-toad.ss",
+     "Japan: Toad runs through the bottom left corner, then (keep the ball up with L and R) the bottom right one: he stays on the game screen (MPL-6)"
+    ],
+    "5": [
+     "jp-roulette.ss",
+     "Japan: the item roulette on the game screen, only the item slot's frame on the second; press A and the item lands in the slot on the second screen (MPL-6)"
+    ],
+    "6": [
+     "jp-shop.ss",
+     "Japan: Toad's shop, the price and its hints on the game screen, the HUD on the second (MPL-4)"
+    ],
+    "7": [
+     "jp-boss.ss",
+     "Japan: Bowser's room, the HUD on the second screen (MPL-2)"
+    ],
+    "8": [
+     "jp-target.ss",
+     "Japan: the target mini game, its counter in the middle of the game screen, the HUD on the second (MPL-2, MPL-4)"
+    ],
+    "9": [
+     "jp-boo.ss",
+     "Japan: the Boo room, the HUD on the second screen (MPL-2)"
+    ]
+   }
+  },
+  "pokemon-pinball": {
+   "Pokemon Pinball - Ruby & Sapphire (USA)": {
+    "9": ["us-ruby-catch-ball-save.ss", "Ruby, catch mode with the ball saver on: the ball drains a few seconds in, then BALL SAVE on the bottom screen over the flippers with Latios holding the ball in front of the banner, not behind it (PP-10, new in v1.6.6); the catch timer stays whole on the top screen"]
+   },
+   "Pokemon Pinball - Ruby & Sapphire PLUS v1.1.6 (callumsmile)": {
+    "1": ["plus-title.ss", "PLUS's title: its own PLUS logo at half strength on the other screen, the whole of it, nothing cut off at the bottom (PP-4, PP-16)"],
+    "2": ["plus-field-select.ss", "The field select: the PLUS logo on the other screen (PP-4, PP-16)"],
+    "3": ["plus-sapphire-start.ss", "Sapphire just picked: the opening sweep with the logo below, then the table over both screens, live, the score bar on the game screen (PP-1, PP-16)"],
+    "4": ["plus-ruby-top.ss", "Ruby, the camera at the top: the ball falls to the flippers and the table carries on across both screens, no jump or seam (PP-1, PP-16)"],
+    "5": ["plus-ruby-bottom.ss", "Ruby, loaded with the camera at the bottom: the table over both screens, its upper part on the top one (PP-1, PP-16)"],
+    "6": ["plus-ruby-pause.ss", "Paused on Ruby: the game's whole screen on the bottom one (PP-11). Down to POKeNAV and A: the PokeNav fills the game screen, the logo on the other (PP-4). Back out and unpause: the table over both screens again (PP-16)"],
+    "7": ["plus-ruby-jirachi.ss", "Ruby, Jirachi's catch mode: Jirachi flies about over the table, in the right place on both screens, not doubled or cut at the hinge (PP-16: PLUS's moved Jirachi)"],
+    "8": ["plus-ruby-evolution.ss", "Ruby, EVO's items collected, the ball in the centre hole: the EVOLUTION banners, then the evolved Pokemon, the table over both screens (PP-16)"],
+    "9": ["plus-bonus-kecleon.ss", "The Kecleon bonus stage: one screen, the logo on the other (bonus stages on one screen are intended)"]
+   }
+  },
+  "mega-man-battle-network-4": {
+   "Mega Man - Battle Network 4 - Red Sun (USA)": {
+    "1": ["us-room.ss", "MMBN4-2: Lan's room (your GameShark save 22565). Second screen: the MegaMan screen (1250/1250, buster LV 1) with ZENNY 158070z and BUG FRAG 3 below it, no green arrow at its right edge."],
+    "2": ["us-endgame-dome.ss", "MMBN4-2: the endgame save (4752) in the tournament's dome. 780/780, buster LV 5, the six soul emblems round MegaMan, 82320z, 12 bug frags."],
+    "3": ["us-shop.ss", "MMBN4-2, MMBN4-3: a shop (save 4429): the status (180/180, 12900z). Talk to the chip trader or the shopkeeper: the picture stays as it is."],
+    "4": ["us-net.ss", "MMBN4-6: MegaMan jacked in to Lan's PC: the second screen shows the map of Lan's homepage, his head on the entrance pad; walk about: the map follows him, stopping at the edges. The game screen keeps its own HP box at the top left."],
+    "5": ["us-acdc-primed.ss", "MMBN4-6, MMBN4-4: ACDC Area, primed for a random battle. Half a second in, its map (the paths on black, his head). Walk LEFT and RIGHT a few times: a battle starts; the second screen shows the status from before it. After the battle, the map again."],
+    "6": ["us-battle-custom.ss", "MMBN4-7, MMBN4-4: a battle's custom screen, loaded cold: the chip's description under the cursor (the box alone, centred); RIGHT: the next chip's. Pick a chip and OK: the logo while fighting (no status taken before it)."],
+    "7": ["us-dying.ss", "MMBN4-1, MMBN4-4: load slot 1 first (status up), then this: a battle with MegaMan nearly deleted. The status stays through the battle; when GAME OVER comes up, the logo at once."],
+    "8": ["us-endgame-scene.ss", "MMBN4-3: load slot 1 first, then this (the tournament's opening conversation): the last picture (slot 1's status) stays through the scene."],
+    "9": ["us-title.ss", "MMBN4-1: the title: the logo (MEGAMAN BATTLE NETWORK 4 RED SUN cut out of the pink backdrop, no PRESS START or copyright)."]
+   },
+   "Mega Man - Battle Network 4 - Red Sun (USA) (Virtual Console)": {
+    "1": ["us-room.ss", "MMBN4-2: the Virtual Console dump with slot 1's state (a note says it was saved with another dump): the same status."],
+    "2": ["us-net-acdc2.ss", "MMBN4-6: the area beyond ACDC Area: its maze of paths as the map, following MegaMan as he walks."],
+    "3": ["us-net-homepage.ss", "MMBN4-6: a friend's homepage (the shogi one): its floor and maze as the map, the patterned backdrop left out."]
+   },
+   "Mega Man - Battle Network 4 - Blue Moon (USA)": {
+    "1": ["us-blue-room.ss", "MMBN4-2: a new game, Lan in his room with his PET: the purple MegaMan screen (100/100), ZENNY 0z and BUG FRAG 0. Title (no state): the BLUE MOON logo."],
+    "2": ["us-blue-net.ss", "MMBN4-6: your state on Lan's PC: the homepage's map, with MegaMan's head on the entrance pad."],
+    "3": ["us-blue-acdc-near-pad.ss", "MMBN4-6 (issue #122): ACDC Area beside the pad to Lan's homepage. Walk onto the pad (down-right): the homepage's map comes while MegaMan is still arriving, not his status for seconds. Then walk straight back to ACDC Area: its map whole (no paths missing) and his head, not a cyan shape."],
+    "4": ["us-blue-home-arrived.ss", "MMBN4-6 (issue #122): just back on Lan's homepage from ACDC Area: his head on the map, never a blue block."]
+   },
+   "Mega Man - Battle Network 4 - Blue Moon (USA) (Virtual Console)": {
+    "1": ["us-blue-room.ss", "MMBN4-2: as the cartridge's slot 1."]
+   },
+   "Megaman - Battle Network 4 - Red Sun (Europe)": {
+    "1": ["eu-room.ss", "MMBN4-2: your Red Sun save in Europe's release: as the USA's slot 1. Title: Europe's own lettering."],
+    "2": ["eu-net.ss", "MMBN4-6: Lan's PC on the net: the map, as the USA's."]
+   },
+   "Megaman - Battle Network 4 - Red Sun (Europe) (Virtual Console)": {
+    "1": ["eu-room.ss", "MMBN4-2: as the cartridge's slot 1."]
+   },
+   "Megaman - Battle Network 4 - Blue Moon (Europe)": {
+    "1": ["eu-blue-room.ss", "MMBN4-2: a new game: the purple status. Title: Europe's Blue Moon lettering."]
+   },
+   "Megaman - Battle Network 4 - Blue Moon (Europe) (Virtual Console)": {
+    "1": ["eu-blue-room.ss", "MMBN4-2: as the cartridge's slot 1."]
+   },
+   "Rockman EXE 4 - Tournament Red Sun (Japan)": {
+    "1": ["jp-room.ss", "MMBN4-2: a new game: ROCKMAN's screen with ZENNY and BUG PIECE. Title: the Japanese logo with its emblem ring."]
+   },
+   "Rockman EXE 4 - Tournament Red Sun (Japan) (Rev 1)": {
+    "1": ["jp-rev1-room.ss", "MMBN4-2: Rev 1, a new game: as above."]
+   },
+   "Rockman EXE 4 - Tournament Blue Moon (Japan)": {
+    "1": ["jp-blue-room.ss", "MMBN4-2: a new game: the purple ROCKMAN screen. Title: the Blue Moon Japanese logo."]
+   }
+  },
+  "car-battler-joe": {
+   "Car Battler Joe (USA)": {
+    "1": ["us-title.ss", "The title: the CAR BATTLER JOE logo on the other screen at half strength on dark grey, cut cleanly from the title picture: no Joe, no fist over the R, no stars or PRESS START (CBJ-1, CBJ-2)"],
+    "2": ["us-town.ss", "Joe in his home town, free to walk: within a second or two the Machine window (Panther, its parts, three empty weapon slots, MaxHP 155) on its own, then after five seconds the Player window with the 0G money box above its right end, turning every five seconds; no menu list, cursor or G-COM box. Walk about: the game screen is untouched. With the contextual toggle on, HOME + A turns the windows by hand (CBJ-3, CBJ-4, CBJ-8)"],
+    "3": ["us-menu.ss", "The START menu open in the game: the two windows turn as in slot 2, the money box still above the Player window though the menu shows it too (CBJ-7)"],
+    "4": ["us-status-player.ss", "The game's own Player window open: only the Machine window on the other screen, not turning. Press B until the menu is closed: both windows again at once (CBJ-7)"],
+    "5": ["us-status-machine.ss", "The game's own Machine window open: only the Player window on the other screen, with the money box above it (CBJ-7)"],
+    "6": ["us-talk.ss", "A conversation with G-COM: load slot 2 first and wait for the windows, then this slot: the windows stay and keep turning. Loaded straight after starting the game, the logo (CBJ-6)"],
+    "7": ["us-battle.ss", "The opening battle: no logo; HP and SP centred at the top of the other screen, the radar twice as big in the middle below them, clear of the bars. The green arrow pointing at the enemy off screen stays on the game screen, also when it's in the radar's corner, and never shows on the radar; the radar's own dots for enemies in range do (CBJ-5, CBJ-8)"],
+    "8": ["us-battle-message.ss", "The opening battle with a message up: load slot 7 first, then this one: the last radar and meters picture stays while the message is on the game screen (here with the enemy's two dots on the radar) (CBJ-5)"],
+    "9": ["us-practice.ss", "The first driving practice (A to drive, the D-pad to steer): HP (full) and SP at the top of the other screen, the radar 2x below; the white guide arrows and the flag boxes stay on the game screen, and where the radar used to be on the game screen the flag boxes now show whole (in the game they pass under the radar). If anything still looks drawn in the wrong order, a photo or a State Saver state please (CBJ-5)"]
+   },
+   "Gekitou! Car Battler Go!! (Japan)": {
+    "1": ["jp-title.ss", "Japan's title: its own lettering (激闘! カーバトラー GO!! with the badge, down to its tip), without Joe's fist or the スタートボタン line (CBJ-1, CBJ-2)"],
+    "2": ["jp-town.ss", "Japan, on foot: the Machine window alone, then the Player window with the money box above it (which has its own bottom edge in this release) (CBJ-3)"],
+    "3": ["jp-menu.ss", "Japan, the START menu open: both windows, the money box above the Player window all the same (CBJ-7)"],
+    "4": ["jp-status-player.ss", "Japan, the game's own Player window open: the Machine window alone (CBJ-7)"],
+    "5": ["jp-status-machine.ss", "Japan, the game's own Machine window open: the Player window alone, with the money box (CBJ-7)"],
+    "6": ["jp-battle.ss", "Japan, the opening battle: HP and SP at the top of the other screen, the radar 2x below, no logo (CBJ-5)"]
+   }
+  },
+  "mega-man-battle-network-3": {
+   "Mega Man - Battle Network 3 - Blue Version (USA)": {
+    "1": ["us-title.ss", "MMBN3-1: the title: the logo (MEGAMAN BATTLE NETWORK with its emblem, 3 and BLUE with the band behind them), without the blue streaks, PRESS START or the copyright lines."],
+    "2": ["us-newgame.ss", "MMBN3-2: a new game, Lan in his room: within a second, the PET's MegaMan screen (MEGAMAN at the top, his HP, NormStyl, the MEGA BUSTER box) with the ZENNY and BUG FRAG boxes side by side on the grid below; no NAVIGATOR box, no green arrow beside the MEGA BUSTER box. Open START's menu and the MegaMan screen in the game: the picture stays as it was (MMBN3-3)."],
+    "3": ["us-cheated.ss", "MMBN3-2: a save edited to 999999 zenny, 9999 bug frags and Charge level 25 (Lab Hall): the numbers drawn as the game draws them, nothing cut off."],
+    "4": ["us-net.ss", "MMBN3-6: MegaMan on Yoka 1: the area's map at a third of its size, on black, his head marking where he is; walk about: it follows him, stopping at the edges, his head never animating or turning. The game screen untouched."],
+    "5": ["us-endgame-net.ss", "MMBN3-6: Undernet 7 in an endgame save: its map, as in slot 4."],
+    "6": ["us-battle-custom.ss", "MMBN3-7, MMBN3-4: a battle's custom screen, loaded cold: the chip's description under the cursor (the box alone, centred); RIGHT: the next chip's. Pick a chip and OK: the logo while fighting (no status taken before it)."],
+    "7": ["us-dying.ss", "MMBN3-4, MMBN3-1: load slot 2 first (status up), then this: a battle with MegaMan nearly deleted. The status stays through the battle; when GAME OVER comes up, the logo at once."],
+    "8": ["us-winning.ss", "MMBN3-4, MMBN3-6: a battle on Yoka 1 about to be won (the viruses' HP at 0): press A through the results; back on the net, the area's map is made again."]
+   },
+   "Mega Man - Battle Network 3 - Blue Version (USA) (Virtual Console)": {
+    "1": ["us-vc-net.ss", "MMBN3-6: Blue's Wii U Virtual Console release on Yoka 1: the area's map, as on the cartridge."]
+   },
+   "Mega Man - Battle Network 3 - White Version (USA)": {
+    "1": ["wh-newgame.ss", "MMBN3-2: White, a new game: the MegaMan screen with ZENNY and BUG FRAG, in White's blue PET colours; the logo (seen on the title) says WHITE on grey streaks (MMBN3-1)."],
+    "2": ["wh-net.ss", "MMBN3-6: White on Yoka 1: the area's map."]
+   },
+   "Mega Man - Battle Network 3 - White Version (USA) (Virtual Console)": {
+    "1": ["wh-vc-net.ss", "MMBN3-6: White's Wii U Virtual Console release on Yoka 1: the area's map."]
+   },
+   "Megaman - Battle Network 3 - Blue Version (Europe)": {
+    "1": ["eu-newgame.ss", "MMBN3-2: Blue (Europe), a new game: the MegaMan screen with ZENNY and BUG FRAG."],
+    "2": ["eu-net.ss", "MMBN3-6: Blue (Europe) on Yoka 1: the area's map."]
+   },
+   "Megaman - Battle Network 3 - Blue Version (Europe) (Virtual Console)": {
+    "1": ["eu-vc-net.ss", "MMBN3-6: Blue (Europe)'s Virtual Console release on Yoka 1: the area's map."]
+   },
+   "Megaman - Battle Network 3 - White Version (Europe)": {
+    "1": ["euw-newgame.ss", "MMBN3-2: White (Europe), a new game: the MegaMan screen in White's blue PET colours."],
+    "2": ["euw-net.ss", "MMBN3-6: White (Europe) on Yoka 1: the area's map."]
+   },
+   "Megaman - Battle Network 3 - White Version (Europe) (Virtual Console)": {
+    "1": ["euw-vc-net.ss", "MMBN3-6: White (Europe)'s Virtual Console release on Yoka 1: the area's map."]
+   },
+   "Battle Network - Rockman EXE 3 (Japan)": {
+    "1": ["jp-newgame.ss", "MMBN3-2: Rockman EXE 3, a new game: the ROCKMAN screen with ZENNY and BUG PIECE, in White's blue PET colours; its logo (title) is バトルネットワーク ロックマン エグゼ 3 (MMBN3-1)."]
+   },
+   "Battle Network - Rockman EXE 3 (Japan) (Rev 1)": {
+    "1": ["jp-rev1-newgame.ss", "MMBN3-2: Rockman EXE 3 Rev 1, a new game: its status, as on slot 1 of the first release."]
+   },
+   "Battle Network - Rockman EXE 3 - Black (Japan) (Rev 1)": {
+    "1": ["jpb-newgame.ss", "MMBN3-2: Rockman EXE 3 Black, a new game: the ROCKMAN screen in Blue's grey PET colours; its logo (title) has BLACK (MMBN3-1)."]
+   },
+   "Battle Network - Rockman EXE 3 - Black (Japan) (Promo)": {
+    "1": ["jpb-promo-newgame.ss", "MMBN3-2: Rockman EXE 3 Black's promotional dump, a new game: its status."]
+   }
+  },
+  "mother-1-2": {
+   "Mother 1+2 (Japan)": {
+    "1": ["jp-title.ss", "M12-1, M12-2: the compilation's title: the logo (MOTHER 1+2 with the globe). Expect: its MOTHER lettering is black, so it shows dark on the idle grey (known limitation)."],
+    "2": ["jp-pick.ss", "M12-2: the game picker (Which game?): the logo, nothing taken."],
+    "3": ["jp-m2-saturn.ss", "M12-3: MOTHER 2, walking about in Saturn Valley: the logo, the game as it is."],
+    "4": ["jp-m1-podunk.ss", "M12-4, M12-9: MOTHER, in Podunk outside Ninten's house: the game's map with the party's marker (the green arrow at MY HOME), kept up to date as you walk; the game screen untouched. With the contextual toggle on, HOME + A shows the Status, the next presses turn its pages, and after the last the map comes back (M12-10)."],
+    "5": ["jp-m1-house.ss", "M12-5: MOTHER, in Ninten's house (no map here): the Status, a page for each of the three every 5 seconds, without its cursor or the arrow beside PSI. Walk out of the door: the map at once (M12-4)."],
+    "6": ["jp-m1-command.ss", "M12-6: the command menu (A) open in the house: the Status pages as walking about."],
+    "7": ["jp-m1-map-open.ss", "M12-6: the map open in the game in Podunk: the map on the second screen too, as walking about."],
+    "8": ["jp-m1-talk.ss", "M12-7: load slot 5 first and wait for the Status, then this (L at the phone): the same page stays, nothing new taken. Loaded straight after starting the game, the logo."],
+    "9": ["jp-m1-battle.ss", "M12-8: a battle with a snake east of Podunk: the logo from the battle's first frame. Load slot 4 first, then this: the map gives way to the logo at once."]
+   },
+   "English v1.01 (fan translation by Jeffman and Tomato)": {
+    "1": ["en-splash.ss", "M12-2, M12-11: the translation's title card (a ROM patched with the translation and named exactly as this): the logo."],
+    "2": ["en-m1-house.ss", "M12-11, M12-5: in Ninten's house: the Status in English, three pages, turning every 5 seconds."],
+    "3": ["en-m1-adam.ss", "M12-11, M12-5: Ninten (Lv 11) with Pippi following, indoors: the Status, one page (Pippi has none)."],
+    "4": ["en-m1-podunk.ss", "M12-11, M12-4: in Podunk: the map with the party's marker."],
+    "5": ["en-m1-battle.ss", "M12-11, M12-8: a battle: the logo."]
+   }
+  },
+  "metroid-fusion": {
+   "Metroid Fusion (USA)": {
+    "1": ["us-play.ss", "MF-1, MF-6: the docking bay: the map. Press START: within a moment the Status (the suit screen) on the second screen, without the key and title plates. R in the game (to its Status): the second screen turns to the map; L back: the Status again. START to leave the pause: the map comes back once captured, the last picture staying until then."],
+    "2": ["us-nav-room.ss", "MF-6: a Navigation Room: walk LEFT onto the console; when Adam's briefing begins (the game shows the map), the second screen shows the Status."],
+    "3": ["us-menu.ss", "MF-5: the title or file menu: the logo, no map."]
+   },
+   "Metroid Fusion (Europe) (En,Fr,De,Es,It)": {
+    "1": ["eu-play.ss", "MF-6: Europe, the docking bay: the map; START: the Status on the second screen; R / L turn it as in the USA's slot 1."]
+   },
+   "Metroid Fusion (Japan)": {
+    "1": ["jp-play.ss", "MF-6: Japan, the docking bay: the map; START: the Status on the second screen; R / L turn it as in the USA's slot 1."]
+   }
+  },
+  "sonic-pinball-party": {
+   "Sonic Pinball Party (USA) (En,Ja,Fr,De,Es,It)": {
+    "1": ["us-sonic-table.ss", "Arcade, the Sonic table: the table over both screens, at full speed, with no spells of a few seconds' slowdown (v1.7.1's GammaOS fixes, shared code)."],
+    "2": ["us-nights-table.ss", "Arcade, the NiGHTS table: the table over both screens, smooth."],
+    "3": ["us-story-table.ss", "Story, the first table: the table over both screens, smooth."],
+    "4": ["us-title.ss", "The title: the logo."],
+    "5": ["us-sonic-start.ss", "The Sonic table just started: the zone card's ribbon whole on the top screen, the table's flippers, enemies and lights in place on both screens before and through the sweep down; press A on SHOOT BONUS: no flash of the wrong picture as the banner goes (SPP-2, SPP-3, issue #127)."],
+    "6": ["us-nights-intro.ss", "NiGHTS, a ball lost and the stage intro: the table comes back on both screens with its own tiles and sweeps down without jitter (SPP-2, issue #127). Then load slot 3 over it: the Sonic table with none of NiGHTS' pieces."]
+   },
+   "Sonic Pinball Party (Europe) (En,Ja,Fr,De,Es,It)": {
+    "1": ["eu-sonic-table.ss", "Europe, Arcade, the Sonic table in play: the table over both screens."]
+   }
+  },
+  "mega-man-battle-network": {
+   "Mega Man - Battle Network (USA)": {
+    "1": ["us-before-battle.ss", "On the net: the area's map; walk up and down into a random battle: as the custom screen slides in, the whole chip-select screen with the chip's description in the middle of the second screen; LEFT / RIGHT: the description follows the cursor; OK: MegaMan's status for the fighting (MMBN-7, MMBN-4, issue #125)."],
+    "2": ["us-tutorial-talk-over-custom.ss", "The first tutorial battle, the teacher talking over the custom screen: no description (R shows nothing there); the second screen keeps what it had, the logo when loaded straight (MMBN-4, MMBN-7)."]
+   },
+   "Battle Network - Rockman EXE (Japan)": {
+    "1": ["jp-battle-custom.ss", "Japan, a random battle's custom screen: the chip-select screen with the chip's description, in the middle; RIGHT: the next chip's (MMBN-7)."]
+   }
+  },
+  "mega-man-battle-network-2": {
+   "Mega Man - Battle Network 2 (USA)": {
+    "1": ["us-town.ss", "ACDC Town: MegaMan's status and money (MMBN2-2). Then load slot 2: the status stays until the custom screen is in, then the chip's description (MMBN2-4, MMBN2-7)."],
+    "2": ["us-battle-custom.ss", "A battle's custom screen, loaded cold: the description box alone, centred; RIGHT twice: another chip's; OK: the logo while fighting (no status taken before it) (MMBN2-7, MMBN2-4, issue #125)."]
+   },
+   "Battle Network - Rockman EXE 2 (Japan)": {
+    "1": ["jp-battle-custom.ss", "Japan, a random battle's custom screen: the description box alone, centred (MMBN2-7)."]
+   }
+  },
+  "kurukuru-kururin": {
+   "Kurukuru Kururin (Europe)": {
+    "1": ["grasslands1-play.ss", "Grasslands 1: the hearts and face down the left and the record and time box at the top right of the second screen, the logo at three-quarter size between them, over Grasslands' lattice laid still and dimmed (KKK-2, KKK-3, KKK-6). The game screen shows the course alone. START, See Map: the HUD stays (KKK-4); Quit: fades back to the grey logo (KKK-7)."],
+    "2": ["world-map-grasslands.ss", "The world map: the logo at three-quarter size, half strength on dark grey (KKK-5). Press A on Grasslands 1: the grey fades into the level's picture as the iris opens, no flash (KKK-7)."],
+    "3": ["ocean1-play.ss", "Ocean 1: the sea's waves, a smaller block, still as the course scrolls (KKK-6)."],
+    "4": ["ghostcastle2-play.ss", "Ghost Castle 2, a 256-tile-tall course: the floor's red lattice behind the HUD (KKK-6)."],
+    "5": ["starland2-play.ss", "Star Land 2: the sparkles on purple stand still in one set of colours while the game's own twinkle (KKK-6)."],
+    "6": ["challenge1-play.ss", "Challenge, the first course: its coloured pieces behind the HUD. Pause, Play Again: the second screen stays as it is through the restart, no flicker to grey (KKK-7)."],
+    "7": ["training1-play.ss", "Training 1: the HUD over the game's plain backdrop colour (its planks repeat no block) (KKK-6)."],
+    "8": ["jungle1-hit.ss", "Jungle 1, just after a wall hit: the burst behind the pilot's face on the second screen as the heart goes (KKK-2)."],
+    "9": ["grasslands1-goal.ss", "Grasslands 1 at the goal: the HUD stays through the Goal banner, then the picture fades back to the grey logo as the results come (KKK-5, KKK-7)."]
+   },
+   "Kurukuru Kururin (Japan)": {
+    "1": ["jp-grasslands1-play.ss", "Japan, Grasslands 1: as Europe's slot 1, with the hiragana logo a little wider between the HUD's pieces (KKK-3)."],
+    "2": ["jp-world-map-grasslands.ss", "Japan, the world map: the logo at three-quarter size on grey; A on Grasslands 1 fades into the level (KKK-7)."],
+    "3": ["jp-ghostcastle2-play.ss", "Japan, Ghost Castle 2: the red lattice behind the HUD (KKK-6)."],
+    "4": ["jp-training1-play.ss", "Japan, Training 1: the plain backdrop colour behind the HUD (KKK-6)."],
+    "5": ["jp-title.ss", "Japan, the title: the logo, no TM (KKK-1)."]
+   }
+  },
+  "mario-power-tennis": {
+   "Mario Tennis - Power Tour (USA, Australia) (En,Fr,De,Es,It)": {
+    "1": ["us-serve.ss", "The Vs. card (USA): the game as it is, the logo on the second screen (MPT-5). Press A: 1st Serve, and about two thirds of a second later the court stands still over both screens: the top screen from the fence down past the net, the bottom one the near half with Mario, 1st Serve and the point counter on the top screen (MPT-2, MPT-3). Wrong: the court scrolling up and down, a player shown twice or a head marker at a screen's edge, a message on the bottom screen or on both."],
+    "2": ["us-rally.ss", "A rally: both players always in view, the court moving only sideways, both screens together; the ball and the players crossing the gap between the screens in one piece (MPT-2). Check the speed: 60 fps with two copies of the game."],
+    "3": ["us-game-end.ss", "Both players at 40 (set with a cheat): play the point out. Game and the green 0 - 1 (or 1 - 0) score show on the top screen, then the score stays in the black band at the bottom of the bottom screen; after the next point that point's orange score replaces it (MPT-4). Wrong: a score in the band while the game still shows one on the top screen."],
+    "4": ["us-sweep.ss", "The camera's sweep over the stands before a match: the game as it is, the logo on the second screen until play starts (MPT-5)."],
+    "6": ["us-pause.ss", "The pause menu in a match (found on the device: both screens black): the game's own menu on the game screen, the logo on the other (MPT-5). START: the court over both screens again at once."],
+    "7": ["us-device-flicker.ss", "Your Flicker report, 10 s before: play it out the same way; the screens never go black for a frame (MPT-2)."],
+    "8": ["us-device-wrap.ss", "Your ball-wrap report, 10 s before: the ball and its glow deep behind the near baseline on the bottom screen only, nothing at the top of the top screen's fence (MPT-2); the last score (30 - 40) in the band once it has left the top screen (MPT-4)."],
+    "9": ["us-device-change-court.ss", "Your Change court report, 10 s before: Change Court on the top screen only, nothing of it in the band under the court (MPT-4)."],
+    "5": ["us-main-menu.ss", "The main menu: the logo, Mario Tennis Power Tour, at half strength on dark grey (MPT-1). Start an exhibition match on another court (Clay, Grass, Composition, Peach Dome) or doubles and look at the court over both screens (not covered by the tests yet)."]
+   },
+   "Mario Power Tennis (Europe) (En,Fr,De,Es,It)": {
+    "1": ["eu-serve.ss", "Europe: the Vs. card, then A: the court over both screens as in the USA's slot 1 (MPT-2, MPT-7)."],
+    "2": ["eu-main-menu.ss", "Europe's main menu: the logo, Mario Power Tennis (MPT-1)."]
+   },
+   "Mario Tennis Advance (Japan)": {
+    "1": ["jp-serve.ss", "Japan: the Vs. card, then A: the court over both screens as in the USA's slot 1 (MPT-2, MPT-7)."],
+    "2": ["jp-main-menu.ss", "Japan's main menu: the logo, Mario Tennis Advance (MPT-1)."]
+   }
+  },
+  "007-everything-or-nothing": {
+   "007 - Everything or Nothing (USA, Europe) (En,Fr,De)": {
+    "1": ["us-title.ss", "The title: the 007 EVERYTHING OR NOTHING lettering with its red star on the other screen at half strength on dark grey; no START bar, Brosnan, woman or Earth (EON-1, EON-7)"],
+    "2": ["us-opening.ss", "The end of the opening film (logo), the fade into the first mission: the HUD (health dial, timer, meters, gun) moves to the top of the other screen on black and leaves the game screen; M's radio call a moment later: the logo (no objectives yet). Press A through the call: the HUD comes back with the objectives below it within a second (EON-7, EON-2, EON-4, EON-6)"],
+    "3": ["us-play.ss", "On foot: the HUD at the top of the other screen, Primary 100 pts and 'Escape facility before detonator explodes.' with its box below it; the game screen shows no HUD. Walk about, shoot: Bond, enemies and explosions stay on the game screen even at its top (EON-2, EON-6)"],
+    "4": ["us-moscow.ss", "Moscow, the tank chase (driving; a save edited to unlock it): the driving HUD's bars at the top of the other screen, off the game screen, over Defeat Diavolo and Find Hidden Data Disc [0 of 2]; START: both kept; Continue: driving again (EON-3, EON-5)"],
+    "5": ["us-objectives.ss", "The game's own Objectives page open (loaded there): the logo. B, then Continue: the HUD and the objectives. Pause again and open Objectives: the other screen keeps the HUD and the list, the same list on both screens (EON-5, EON-6)"],
+    "6": ["us-l2-prompts.ss", "Your report 'HUD on top screen': the Cairo Casino, M's first prompt. Press A through the prompts and play between them: the HUD on the other screen from the first frame of play and held as it was through each prompt, never on the game screen; the three objectives (Retrieve Invitation, Card Game, Disable 5 Guards [0 of 5]) under it once play goes on a few seconds (EON-2, EON-4, EON-6)"],
+    "7": ["us-moscow-map.ss", "The world map with Moscow chosen (all missions done before it): A through the Briefing, card and film: the logo, then the tank chase with its HUD and objectives (EON-7, EON-3)"],
+    "8": ["us-l1-mission-end.ss", "Your report 'Mission end': rope down the building to the bottom: Objective Complete with the HUD held on the other screen (off the game screen) and the box ticked below it; then Mission Complete!: the logo, never the HUD (EON-4, EON-7)"],
+    "9": ["us-qlab.ss", "Your report 'Dialogue pre mission': Q-Lab after the first mission (A to go on), the world map (Cairo Casino) and its Briefing: the logo throughout, no objectives (EON-7)"]
+   },
+   "007 - Everything or Nothing (Japan)": {
+    "1": ["jp-title.ss", "Japan's title: the lettering with エブリシング オア ナッシング, at half strength; no スタート bar (EON-1, EON-8)"],
+    "2": ["jp-play.ss", "Japan, on foot: the HUD at the top of the other screen, 任務 100 pts and the objective in kana below it (EON-2, EON-8)"],
+    "3": ["jp-talk.ss", "Japan, M's radio call at the mission's start: the logo; press A through it: the HUD and objectives (EON-4, EON-8)"],
+    "4": ["jp-objectives.ss", "Japan, the game's own Objectives page open (loaded there): the logo; B, then Continue: the HUD and objectives (EON-5, EON-8)"],
+    "5": ["jp-failed.ss", "Japan, Mission Failed: the logo (EON-7, EON-8)"]
+   }
+  },
+  "grand-theft-auto": {
+   "Grand Theft Auto (USA)": {
+    "1": ["us-city.ss", "On foot in Chinatown, the mission's timer running: the second screen has the round minimap twice as big at the top left (arrow, green target dot) and the timer, money, health, stars and weapon box at the bottom right, on black. The game screen has neither; CHINATOWN is at the second screen's top right, not on the game screen (GTA-3 to GTA-7). Behind the HUD, within a second or so, the pause menu's blue city at half brightness: the six empty stars under the health now show (GTA-9). Walk or drive into another area: its name shows at the top right instead."],
+    "2": ["us-car-message.ss", "In the car, a message with Vinnie's portrait: 0 MPH where the timer was, at the bottom right of the second screen; the message and portrait stay on the game screen (GTA-4, GTA-5). Press A to clear it and drive: the speed changes there."],
+    "3": ["us-armor.ss", "Armor poked to 100: a green shield and 100 before the health, the cluster's right edge where it was (GTA-4)."],
+    "4": ["us-pause.ss", "The pause menu: the logo on dark grey (GTA-2). Resume game: the logo for up to a second, then the HUD over the dimmed city."],
+    "5": ["us-conversation.ss", "The first mission's conversation: the logo (GTA-2). Press A through it: the HUD appears on the second screen as play starts."],
+    "6": ["us-portrait.ss", "Health poked to 0, Vinnie's 'Not a good way to start' line: portrait and line on the game screen; then Mission failed / Wasted: the logo (GTA-2, GTA-5)."],
+    "7": ["us-title.ss", "The title: the logo, the title's lettering without the badges or PRESS START (GTA-1, GTA-2)."]
+   },
+   "Grand Theft Auto (Europe) (En,Fr,De,Es,It)": {
+    "1": ["eu-city.ss", "Europe, on foot in Chinatown: as USA slot 1, CHINATOWN at the top right (GTA-3 to GTA-7)."],
+    "2": ["eu-pause.ss", "Europe, the pause menu: the logo (GTA-2)."],
+    "3": ["eu-conversation.ss", "Europe, the first conversation: the logo; A through it into the city: the HUD (GTA-2, GTA-3)."],
+    "4": ["eu-title.ss", "Europe, the title: the logo (GTA-1)."]
+   }
+  },
+  "nightmare-before-xmas": {
+   "Tim Burton's The Nightmare Before Christmas - The Pumpkin King (USA, Europe) (En,Fr,De,Es,It)": {
+    "1": ["us-first-room.ss", "The first room of Halloween Town Square: within a second, the area's map, \"Halloween Town Square\" on its banner, Jack's head (full size) on the bottom-left room (NBC-2)"],
+    "2": ["us-oogie.ss", "Oogie's Lair, its purple hills (reached through memory): its own map, the bathtub banner, the head on Jack's room. Walk about: it follows (NBC-2)"],
+    "3": ["us-before-door.ss", "By a green door: walk right through the room's edge: the map follows, the head on the next room, about a second after (NBC-2)"],
+    "4": ["us-talk.ss", "A conversation, loaded straight: the logo until it ends. Load slot 2 first, wait for the map, then this: the map stays (NBC-4)"],
+    "5": ["us-steps.ss", "Press SELECT: the logo while the game shows its map; B: the map back as it closes. The same with START (NBC-5)"],
+    "6": ["us-last-blow.ss", "Jack's last blow (health set to 1, then hit): the logo, through the Game Over screen; Continue: the map again in the first room (NBC-6)"],
+    "7": ["us-coffin-talk.ss", "The Graveyard, the talk at the coffin, after loading slot 1 and waiting for its map: the map stays through the talk; the tunnel stage after it: the logo (NBC-4, NBC-6)"],
+    "8": ["us-title-menu.ss", "The title's menu: the logo, the orange lettering with THE PUMPKIN KING bar, no moon or Press Start (NBC-1, NBC-6)"],
+    "9": ["us-story.ss", "The story's pictures: the logo; press START: the first room, then the map (NBC-6, NBC-2)"]
+   },
+   "Tim Burton's The Nightmare Before Christmas - The Pumpkin King (Japan)": {
+    "1": ["jp-first-room.ss", "The first room: the map with its Japanese name on the banner, the head on the bottom-left room (NBC-2)"],
+    "2": ["jp-square.ss", "The next room: the map; press SELECT: the logo while the game's map is up, the map back after B (NBC-2, NBC-5)"],
+    "3": ["jp-talk.ss", "A conversation, loaded straight: the logo. Load slot 2 first, then this: the map stays (NBC-4)"],
+    "4": ["jp-title.ss", "The title: the logo, the white lettering with the katakana under it (NBC-1, NBC-6)"],
+    "5": ["jp-graveyard.ss", "The Graveyard (墓地, reached through memory): its map (NBC-2)"],
+    "6": ["jp-treehouse.ss", "The Tree House (ツリーハウス, Oogie's Lair; reached through memory): its map (NBC-2)"]
+   }
+  },
+  "harvest-moon-more-friends-of-mineral-town": {
+   "Harvest Moon - More Friends of Mineral Town (USA)": {
+    "1": ["us-house.ss", "In the house (Spring 11, 2:00 PM): the town map, your head on the farm, the text box saying Nameless Farm: This is your house, no glove; it updates twice a second (MFM-1, MFM-2)"],
+    "2": ["us-farm.ss", "On the farm: walk about, the head and the clock follow; walk right then up onto the road and the map is the road's within half a second (MFM-1). With Contextual toggle on, HOME + A: dark a few seconds, then the whole Farm Map; again, the town map (MFM-7)"],
+    "3": ["us-town.ss", "On the road into town: the town map, the text box saying North Side of Mineral Town (MFM-1, MFM-2)"],
+    "4": ["us-autumn-house.ss", "A later year's save, Autumn 9, in the extended house: the town map in autumn colours, AU 9 Fri, Avalon Farm (MFM-1)"],
+    "5": ["us-map-open.ss", "The town map open in the game with its glove moved up: the second screen's map has no glove and says Nameless Farm (MFM-1, MFM-2)"],
+    "6": ["us-bed-ask.ss", "\"Turn in for the day?\": after slot 1, the map stays; on its own, the logo (MFM-3). Answer Yes: the map stays through the black night, the morning's (Spring 12) comes within half a second of the morning (MFM-1, MFM-3)"],
+    "7": ["us-toolbar.ss", "The START toolbar open: after slot 2, the map stays (MFM-3)"],
+    "8": ["us-naming.ss", "A new game's naming screen: the logo, the whole wooden sign without the farmer on his horse (MFM-4, MFM-5)"],
+    "9": ["us-title.ss", "The title: the logo (MFM-4, MFM-5)"]
+   },
+   "Bokujou Monogatari - Mineral Town no Nakama-tachi for Girl (Japan)": {
+    "1": ["jp-house.ss", "In the house (the USA save, はる11日): the town map, its Japanese text box (自分の家), no glove (MFM-1, MFM-2). With Contextual toggle on, HOME + A: the Farm Map (MFM-7)"],
+    "2": ["jp-bed-ask.ss", "今日はもう寝る？: after slot 1, the map stays (MFM-3)"],
+    "3": ["jp-title.ss", "The title: the logo, 牧場物語 with its ribbon and the \"for ガール\" badge (MFM-4, MFM-5)"]
+   }
+  }
+ }
+}

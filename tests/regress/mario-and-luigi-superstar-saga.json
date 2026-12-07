@@ -3424,7 +3424,7 @@
     "mlssplus-v1.5-100.ips",
     "mlssplus-v1.5-100.bps"
    ],
-   "desc": "the pause menu's Extras > Patches with Superstar Saga+ as an IPS and a BPS in the game's folder: both \"Tested romhack\", the IPS selected, then A once: \"Sure?\" and the note to save first",
+   "desc": "the pause menu's Patches (on the Game tab) with Superstar Saga+ as an IPS and a BPS in the game's folder: both \"Tested romhack\", the IPS selected, then A once: \"Sure?\" and the note to save first",
    "rules": [
     "GEN-9"
    ],
@@ -3434,35 +3434,35 @@
      "TAP:0.5,0.3"
     ],
     [
-     130,
-     "R"
+     126,
+     "DOWN"
     ],
     [
-     134,
+     129,
      "-"
     ],
     [
-     140,
-     "R"
+     132,
+     "DOWN"
+    ],
+    [
+     135,
+     "-"
+    ],
+    [
+     138,
+     "DOWN"
+    ],
+    [
+     141,
+     "-"
     ],
     [
      144,
-     "-"
+     "RIGHT"
     ],
     [
-     150,
-     "DOWN"
-    ],
-    [
-     152,
-     "-"
-    ],
-    [
-     156,
-     "DOWN"
-    ],
-    [
-     158,
+     147,
      "-"
     ],
     [
@@ -3542,6 +3542,32 @@
    "patch_on": "mlssplus-v1.5-100.ips"
   },
   {
+   "id": "mlp-us-mine-carts",
+   "rom": "A88E+mlssplus-100",
+   "state": "mario-and-luigi-superstar-saga/us-mine-carts-mlssplus.ss",
+   "desc": "Superstar Saga+ (100%), Mysterious Mine Carts (the player's own save, issue #51): the whole minigame on the game screen, the logo alone on the second screen",
+   "rules": [
+    "ML-3",
+    "ML-6",
+    "ML-7"
+   ],
+   "input": [
+    [
+     260,
+     "A"
+    ],
+    [
+     263,
+     "-"
+    ]
+   ],
+   "shots": {
+    "start": 200,
+    "riding": 500,
+    "jump": 900
+   }
+  },
+  {
    "id": "ml-patches-stack",
    "rom": "A88E",
    "patch_folder": [
@@ -3562,35 +3588,35 @@
      "TAP:0.5,0.3"
     ],
     [
-     130,
-     "R"
+     126,
+     "DOWN"
     ],
     [
-     134,
+     129,
      "-"
     ],
     [
-     140,
-     "R"
+     132,
+     "DOWN"
+    ],
+    [
+     135,
+     "-"
+    ],
+    [
+     138,
+     "DOWN"
+    ],
+    [
+     141,
+     "-"
     ],
     [
      144,
-     "-"
+     "RIGHT"
     ],
     [
-     150,
-     "DOWN"
-    ],
-    [
-     152,
-     "-"
-    ],
-    [
-     156,
-     "DOWN"
-    ],
-    [
-     158,
+     147,
      "-"
     ],
     [
@@ -3702,35 +3728,35 @@
      "TAP:0.5,0.3"
     ],
     [
-     130,
-     "R"
+     126,
+     "DOWN"
     ],
     [
-     134,
+     129,
      "-"
     ],
     [
-     140,
-     "R"
+     132,
+     "DOWN"
+    ],
+    [
+     135,
+     "-"
+    ],
+    [
+     138,
+     "DOWN"
+    ],
+    [
+     141,
+     "-"
     ],
     [
      144,
-     "-"
+     "RIGHT"
     ],
     [
-     150,
-     "DOWN"
-    ],
-    [
-     152,
-     "-"
-    ],
-    [
-     156,
-     "DOWN"
-    ],
-    [
-     158,
+     147,
      "-"
     ],
     [
@@ -3859,35 +3885,35 @@
      "TAP:0.5,0.3"
     ],
     [
-     130,
-     "R"
+     126,
+     "DOWN"
     ],
     [
-     134,
+     129,
      "-"
     ],
     [
-     140,
-     "R"
+     132,
+     "DOWN"
+    ],
+    [
+     135,
+     "-"
+    ],
+    [
+     138,
+     "DOWN"
+    ],
+    [
+     141,
+     "-"
     ],
     [
      144,
-     "-"
+     "RIGHT"
     ],
     [
-     150,
-     "DOWN"
-    ],
-    [
-     152,
-     "-"
-    ],
-    [
-     156,
-     "DOWN"
-    ],
-    [
-     158,
+     147,
      "-"
     ],
     [
@@ -3945,6 +3971,523 @@
      "what": "the state's ROM named",
      "type": "log",
      "match": "load state: .* was saved with Superstar Saga\\+ v1\\.5 \\(100%\\) \\(ROM CRC32 ba4791f4, playing e718d850\\)"
+    }
+   ]
+  },
+  {
+   "id": "ml-us-mine-carts",
+   "rom": "A88E",
+   "state": "mario-and-luigi-superstar-saga/us-mine-carts.ss",
+   "desc": "Mysterious Mine Carts on Hoohoo Mountain (from a player's save, issue #51), the brothers just in their carts: the whole minigame on the game screen, START and the diamonds count too, the logo alone on the second screen",
+   "rules": [
+    "ML-3",
+    "ML-7"
+   ],
+   "input": [
+    [
+     260,
+     "A"
+    ],
+    [
+     263,
+     "-"
+    ]
+   ],
+   "shots": {
+    "start": 200,
+    "riding": 500,
+    "jump": 900
+   }
+  },
+  {
+   "id": "ml-us-toggle-view",
+   "rom": "A88E",
+   "state": "mario-and-luigi-superstar-saga/us-field.ss",
+   "desc": "the toggle on, walking about with Mario in front: HOME + A fades to black while the hidden copy takes Luigi's Bros. Info page, then shows it; again, back to Mario's",
+   "rules": [
+    "GEN-14",
+    "ML-2"
+   ],
+   "config": {
+    "toggle": "1"
+   },
+   "input": [
+    [
+     300,
+     "HOME+A"
+    ],
+    [
+     304,
+     "-"
+    ],
+    [
+     900,
+     "HOME+A"
+    ],
+    [
+     904,
+     "-"
+    ]
+   ],
+   "shots": {
+    "before": 290,
+    "after": 800,
+    "back": 1400
+   },
+   "checks": [
+    {
+     "rule": "GEN-14",
+     "what": "the other brother's page",
+     "type": "differs",
+     "a": {
+      "shot": "before",
+      "rect": [
+       0,
+       0,
+       1024,
+       768
+      ]
+     },
+     "b": {
+      "shot": "after",
+      "rect": [
+       0,
+       0,
+       1024,
+       768
+      ]
+     },
+     "frac": 0.02
+    },
+    {
+     "rule": "GEN-14",
+     "what": "a second press brings the first back",
+     "type": "same",
+     "a": {
+      "shot": "before",
+      "rect": [
+       0,
+       0,
+       1024,
+       768
+      ]
+     },
+     "b": {
+      "shot": "back",
+      "rect": [
+       0,
+       0,
+       1024,
+       768
+      ]
+     },
+     "frac": 0.05
+    },
+    {
+     "rule": "GEN-14",
+     "what": "the first press asks for the view",
+     "type": "log",
+     "match": "toggle: view 2 asked for"
+    },
+    {
+     "rule": "GEN-14",
+     "what": "and it came",
+     "type": "log",
+     "match": "toggle: view 2$"
+    }
+   ]
+  },
+  {
+   "id": "ml-us-gbp-title",
+   "rom": "A88E",
+   "desc": "Game Boy Player on (game_boy_player 1) from a cold boot: the opening's suitcase and the title screen in the game's darker Game Boy Player colours on the game screen; the second screen's logo as without it (extracted from a copy that never finds the Game Boy Player)",
+   "rules": [
+    "GEN-26"
+   ],
+   "config": {
+    "game_boy_player": "1"
+   },
+   "shots": {
+    "intro": 560,
+    "title": 760
+   }
+  },
+  {
+   "id": "ml-us-gbp-restart-now",
+   "rom": "A88E",
+   "desc": "Game Boy Player switched on in the pause menu (Controls): leaving the menu asks Restart now or Discard changes; Restart now starts the game again from the top, and it finds the Game Boy Player as it boots (owner's device test, Dec 2, 2026: Restart Game alone didn't take it)",
+   "rules": [
+    "GEN-26"
+   ],
+   "config": {},
+   "input": [
+    [
+     30,
+     "-"
+    ],
+    [
+     40,
+     "TAP:0.5,0.75"
+    ],
+    [
+     60,
+     "TAP:0.57,0.527"
+    ],
+    [
+     80,
+     "DOWN"
+    ],
+    [
+     83,
+     "-"
+    ],
+    [
+     88,
+     "DOWN"
+    ],
+    [
+     91,
+     "-"
+    ],
+    [
+     96,
+     "DOWN"
+    ],
+    [
+     99,
+     "-"
+    ],
+    [
+     104,
+     "DOWN"
+    ],
+    [
+     107,
+     "-"
+    ],
+    [
+     112,
+     "DOWN"
+    ],
+    [
+     115,
+     "-"
+    ],
+    [
+     120,
+     "DOWN"
+    ],
+    [
+     123,
+     "-"
+    ],
+    [
+     128,
+     "DOWN"
+    ],
+    [
+     131,
+     "-"
+    ],
+    [
+     136,
+     "DOWN"
+    ],
+    [
+     139,
+     "-"
+    ],
+    [
+     144,
+     "DOWN"
+    ],
+    [
+     147,
+     "-"
+    ],
+    [
+     152,
+     "DOWN"
+    ],
+    [
+     155,
+     "-"
+    ],
+    [
+     160,
+     "DOWN"
+    ],
+    [
+     163,
+     "-"
+    ],
+    [
+     168,
+     "DOWN"
+    ],
+    [
+     171,
+     "-"
+    ],
+    [
+     176,
+     "DOWN"
+    ],
+    [
+     179,
+     "-"
+    ],
+    [
+     184,
+     "DOWN"
+    ],
+    [
+     187,
+     "-"
+    ],
+    [
+     192,
+     "RIGHT"
+    ],
+    [
+     195,
+     "-"
+    ],
+    [
+     212,
+     "B"
+    ],
+    [
+     215,
+     "-"
+    ],
+    [
+     252,
+     "A"
+    ],
+    [
+     255,
+     "-"
+    ]
+   ],
+   "shots": {
+    "prompt": 232,
+    "restarted": 552
+   },
+   "golden": [
+    "prompt"
+   ],
+   "golden_mask": [
+    [
+     0,
+     0,
+     130,
+     60
+    ]
+   ],
+   "checks": [
+    {
+     "type": "log",
+     "rule": "GEN-26",
+     "what": "switched on for this game",
+     "match": "setting: game_boy_player = 1"
+    },
+    {
+     "type": "log",
+     "rule": "GEN-26",
+     "what": "the game started again",
+     "match": "restarting "
+    },
+    {
+     "type": "log",
+     "rule": "GEN-26",
+     "what": "found as it booted again",
+     "match": "rumble: the game found a Game Boy Player"
+    }
+   ]
+  },
+  {
+   "id": "ml-us-gbp-restart-discard",
+   "rom": "A88E",
+   "desc": "Game Boy Player switched on in the pause menu, then Discard changes: the game goes on, not started again, and doesn't find a Game Boy Player",
+   "rules": [
+    "GEN-26"
+   ],
+   "config": {},
+   "input": [
+    [
+     30,
+     "-"
+    ],
+    [
+     40,
+     "TAP:0.5,0.75"
+    ],
+    [
+     60,
+     "TAP:0.57,0.527"
+    ],
+    [
+     80,
+     "DOWN"
+    ],
+    [
+     83,
+     "-"
+    ],
+    [
+     88,
+     "DOWN"
+    ],
+    [
+     91,
+     "-"
+    ],
+    [
+     96,
+     "DOWN"
+    ],
+    [
+     99,
+     "-"
+    ],
+    [
+     104,
+     "DOWN"
+    ],
+    [
+     107,
+     "-"
+    ],
+    [
+     112,
+     "DOWN"
+    ],
+    [
+     115,
+     "-"
+    ],
+    [
+     120,
+     "DOWN"
+    ],
+    [
+     123,
+     "-"
+    ],
+    [
+     128,
+     "DOWN"
+    ],
+    [
+     131,
+     "-"
+    ],
+    [
+     136,
+     "DOWN"
+    ],
+    [
+     139,
+     "-"
+    ],
+    [
+     144,
+     "DOWN"
+    ],
+    [
+     147,
+     "-"
+    ],
+    [
+     152,
+     "DOWN"
+    ],
+    [
+     155,
+     "-"
+    ],
+    [
+     160,
+     "DOWN"
+    ],
+    [
+     163,
+     "-"
+    ],
+    [
+     168,
+     "DOWN"
+    ],
+    [
+     171,
+     "-"
+    ],
+    [
+     176,
+     "DOWN"
+    ],
+    [
+     179,
+     "-"
+    ],
+    [
+     184,
+     "DOWN"
+    ],
+    [
+     187,
+     "-"
+    ],
+    [
+     192,
+     "RIGHT"
+    ],
+    [
+     195,
+     "-"
+    ],
+    [
+     212,
+     "B"
+    ],
+    [
+     215,
+     "-"
+    ],
+    [
+     252,
+     "DOWN"
+    ],
+    [
+     255,
+     "-"
+    ],
+    [
+     262,
+     "A"
+    ],
+    [
+     265,
+     "-"
+    ]
+   ],
+   "shots": {
+    "after": 312
+   },
+   "golden": [],
+   "checks": [
+    {
+     "type": "no_log",
+     "rule": "GEN-26",
+     "what": "not started again",
+     "match": "restarting "
+    },
+    {
+     "type": "no_log",
+     "rule": "GEN-26",
+     "what": "no Game Boy Player",
+     "match": "rumble: the game found a Game Boy Player"
     }
    ]
   }

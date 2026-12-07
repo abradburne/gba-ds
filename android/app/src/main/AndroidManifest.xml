@@ -22,17 +22,25 @@
          the player to allow GBA DS to install apps the first time) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Settings > System shows its RAOfflineProxy row only while that app is
+         installed (PR #115); Android 11+ hides other apps unless named here -->
+    <queries>
+        <package android:name="com.raofflineproxy" />
+    </queries>
+
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:requestLegacyExternalStorage="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
 
         <activity
             android:name=".LauncherActivity"
             android:exported="true"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true">
             <intent-filter>
@@ -62,8 +70,27 @@
             android:launchMode="singleTask"
             android:taskAffinity="io.github.kyannon.gbads.game"
             android:alwaysRetainTaskState="true"
-            android:screenOrientation="landscape"
             android:preferMinimalPostProcessing="true"
             android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density" />
+
+        <!-- The same game in the launcher's own task, on devices with one
+             display (phones, Surface Duo: a new task opens on one screen
+             there, so a spanned app lost its span; issue #48) -->
+        <activity
+            android:name=".GbaDsHereActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:preferMinimalPostProcessing="true"
+            android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density" />
+
+        <receiver
+            android:name=".RetroAchievementsHostOverrideReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="${applicationId}.action.SET_RETROACHIEVEMENTS_HOST_OVERRIDE" />
+                <action android:name="${applicationId}.action.CLEAR_RETROACHIEVEMENTS_HOST_OVERRIDE" />
+            </intent-filter>
+        </receiver>
+
     </application>
 </manifest>

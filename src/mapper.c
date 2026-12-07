@@ -1,4 +1,5 @@
 #include "mapper.h"
+#include "i18n.h"
 
 #include "ui.h"
 
@@ -11,7 +12,6 @@
 #endif
 
 static const SDL_Color C_BG = { 14, 14, 26, 255 };
-static const SDL_Color C_ROW = { 22, 22, 38, 255 };
 static const SDL_Color C_TEXT = { 236, 236, 244, 255 };
 static const SDL_Color C_DIM = { 140, 140, 172, 255 };
 static const SDL_Color C_GOLD = { 232, 200, 120, 255 };
@@ -26,24 +26,25 @@ typedef struct {
 } Step;
 
 static const Step steps[] = {
-	{ "dpup", "Up", "on the D-pad", false },
-	{ "dpdown", "Down", "on the D-pad", false },
-	{ "dpleft", "Left", "on the D-pad", false },
-	{ "dpright", "Right", "on the D-pad", false },
-	{ "b", "A", "the right face button", false },
-	{ "a", "B", "the bottom face button", false },
-	{ "x", "X", "the top face button", false },
-	{ "y", "Y", "the left face button", false },
-	{ "leftshoulder", "L", "the left shoulder button", false },
-	{ "rightshoulder", "R", "the right shoulder button", false },
-	{ "lefttrigger", "L2", "the second left shoulder button", false },
-	{ "righttrigger", "R2", "the second right shoulder button", false },
+	{ "dpup", N_("Up"), "on the D-pad", false },
+	{ "dpdown", N_("Down"), "on the D-pad", false },
+	{ "dpleft", N_("Left"), "on the D-pad", false },
+	{ "dpright", N_("Right"), "on the D-pad", false },
+	{ "b", "A", N_("the right face button"), false },
+	{ "a", "B", N_("the bottom face button"), false },
+	{ "x", "X", N_("the top face button"), false },
+	{ "y", "Y", N_("the left face button"), false },
+	{ "leftshoulder", "L", N_("the left shoulder button"), false },
+	{ "rightshoulder", "R", N_("the right shoulder button"), false },
+	{ "lefttrigger", "L2", N_("the second left shoulder button"), false },
+	{ "righttrigger", "R2", N_("the second right shoulder button"), false },
 	{ "back", "Select", "", false },
 	{ "start", "Start", "", false },
-	{ "guide", "Home", "the button that opens GBA DS's menu (Home, Menu or Function)", false },
-	{ "leftstick", "L3", "press the left stick in", false },
-	{ "lefty", "Left stick: up", "push the left stick up", true },
-	{ "leftx", "Left stick: left", "push the left stick left", true },
+	{ "guide", N_("Home"), N_("the button that opens GBA DS's menu (Home, Menu or Function)"), false },
+	{ "leftstick", "L3", N_("press the left stick in"), false },
+	{ "rightstick", "R3", N_("press the right stick in"), false },
+	{ "lefty", N_("Left stick: up"), N_("push the left stick up"), true },
+	{ "leftx", N_("Left stick: left"), N_("push the left stick left"), true },
 };
 #define N_STEPS ((int) (sizeof(steps) / sizeof(*steps)))
 
@@ -95,7 +96,7 @@ static bool all_released(void) {
 			if (abs(SDL_JoystickGetAxis(j, a) - rest_axis(id, a)) > 12000) return false;
 		}
 	}
-	return true;
+	return !ui_keys_held();
 }
 
 /* The binding for a raw input, as a mapping writes it ("" if it isn't one
@@ -110,7 +111,7 @@ static void binding(const Step* st, const RawInput* r, char* out, size_t n) {
 		} else if (base < -16000 || base > 16000) {
 			snprintf(out, n, "a%d%s", r->index, r->value > base ? "" : "~"); /* a trigger, resting at one end */
 		} else {
-			snprintf(out, n, "%ca%d", r->value > 0 ? '+' : '-', r->index);
+			snprintf(out, n, tr("%ca%d"), r->value > 0 ? '+' : '-', r->index);
 		}
 	} else if (st->stick) {
 		return;
@@ -216,6 +217,23 @@ static bool save_mapping(const char* path, const char* guid, const char* comment
 	return ok && rename(tmp, path) == 0;
 }
 
+/* Keyboard keys (issue #87): keys.txt, replaced whole. */
+static bool save_keys(const char* path, const char* comment, char bind[][16], int n) {
+	char tmp[700];
+	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+	FILE* f = fopen(tmp, "w");
+	if (!f) return false;
+	fprintf(f, "# %s\n# a button = a key's SDL scancode (delete this file to go back to the built-in keys)\n", comment);
+	for (int i = 0; i < n; ++i) {
+		int sc;
+		if (bind[i][0] != 'k' || sscanf(bind[i] + 1, "%d", &sc) != 1) continue;
+		const char* name = SDL_GetScancodeName((SDL_Scancode) sc);
+		fprintf(f, "%s = %d%s%s\n", steps[i].key, sc, name[0] ? "  # " : "", name);
+	}
+	bool ok = fclose(f) == 0;
+	return ok && rename(tmp, path) == 0;
+}
+
 /* --------------------------------------------------------------- drawing */
 
 typedef struct {
@@ -223,7 +241,8 @@ typedef struct {
 	const char* note;  /* gold, under the prompt */
 	char noteBuf[200];
 	int secondsLeft;   /* auto-skip countdown (no touchscreen), -1 none */
-	bool done, saved, nothing, noPad;
+	bool done, saved, nothing;
+	bool keys; /* setting keys: BACK finishes, keeping them */
 	char doneText[480];
 } View_;
 
@@ -241,19 +260,18 @@ static void draw(int scr, const View_* v, bool touch) {
 	ui_label(scr, r.w / 2, px * 14, px * 6, "Map Buttons", C_TEXT);
 	bool here = scr == ui_touch_screen();
 	int tw = r.w - px * 24;
-	if (v->noPad || v->done) {
-		const char* head = v->noPad ? "No controller found" : v->saved ? "Buttons mapped" : v->nothing ? "Nothing mapped" : "Couldn't save";
+	if (v->done) {
+		const char* head = v->saved ? N_("Buttons mapped"): v->nothing ? N_("Nothing mapped"): N_("Couldn't save");
 		ui_label(scr, r.w / 2, r.h / 2 - px * 20, px * 10, head, C_TEXT);
-		const char* body = v->noPad ? "Connect a controller and try again." : v->doneText;
-		ui_font_wrap(scr, TF_BODY, px * 12, r.h / 2, tw, px * 5, body, C_DIM);
+		ui_font_wrap(scr, TF_BODY, px * 12, r.h / 2, tw, px * 5, v->doneText, C_DIM);
 		ui_font_text(scr, TF_BODY, r.w / 2, r.h - px * 14, px * 4, touch ? "Press A or tap to close" : "Press A to close", C_DIM, 0);
 		return;
 	}
 	char line[96];
-	snprintf(line, sizeof(line), "%d of %d", v->step + 1, N_STEPS);
+	snprintf(line, sizeof(line), tr("%d of %d"), v->step + 1, N_STEPS);
 	ui_font_text(scr, TF_BODY, r.w / 2, px * 26, px * 4, line, C_DIM, 0);
 	const Step* st = &steps[v->step];
-	snprintf(line, sizeof(line), st->stick ? "%s" : "Press %s", st->title);
+	snprintf(line, sizeof(line), st->stick ? "%s" : tr("Press %s"), st->title);
 	ui_label(scr, r.w / 2, r.h / 2 - px * 14, px * 14, line, C_TEXT);
 	if (st->hint[0]) ui_font_text(scr, TF_BODY, r.w / 2, r.h / 2 + px * 8, px * 5, st->hint, C_DIM, 0);
 	if (v->note) {
@@ -262,16 +280,20 @@ static void draw(int scr, const View_* v, bool touch) {
 		else ui_font_wrap(scr, TF_BODY, px * 12, r.h / 2 + px * 20, tw, px * 4, v->note, C_GOLD);
 	}
 	if (touch) {
-		const char* foot = here ? "Tap to skip a button this device doesn't have" : "Tap the touchscreen to skip a button this device doesn't have";
+		const char* foot = here ? N_("Tap to skip a button this device doesn't have"): N_("Tap the touchscreen to skip a button this device doesn't have");
 		ui_font_text(scr, TF_BODY, here ? px * 10 : r.w / 2, r.h - px * 16, px * 4, foot, C_DIM, here ? -1 : 0);
 		if (here) {
 			SDL_Rect c = cancel_rect(scr);
-			ui_fill_round(scr, c, C_ROW, px * 3);
+			ui_key(scr, c, px * 3, KEY_PLAIN);
 			ui_label(scr, c.x + c.w / 2, c.y + c.h / 2, px * 5, "Cancel", C_TEXT);
 		}
 	}
+	if (v->keys) {
+		ui_font_text(scr, TF_BODY, r.w / 2, r.h - px * (touch || v->secondsLeft >= 0 ? 26 : 16), px * 4,
+		             N_("Press Back to finish, keeping the keys set so far"), C_DIM, 0);
+	}
 	if (v->secondsLeft >= 0) {
-		snprintf(line, sizeof(line), "Skipped in %d s if nothing is pressed", v->secondsLeft);
+		snprintf(line, sizeof(line), tr("Skipped in %d s if nothing is pressed"), v->secondsLeft);
 		ui_font_text(scr, TF_BODY, r.w / 2, r.h - px * 16, px * 4, line, C_DIM, 0);
 	}
 }
@@ -285,7 +307,7 @@ void mapper_run(const Config* cfg) {
 	SDL_JoystickID locked = -1;
 	View_ v = { 0 };
 	v.secondsLeft = -1;
-	v.noPad = SDL_NumJoysticks() == 0;
+	bool keys = false; /* a keyboard's keys are being set, not a controller (issue #87: a phone's keypad) */
 	ui_raw_capture(true);
 	take_rest();
 	bool waitRelease = true; /* the press that opened the mapper, then each one taken */
@@ -309,7 +331,7 @@ void mapper_run(const Config* cfg) {
 			else tapped = true;
 		}
 
-		if (v.noPad || v.done) {
+		if (v.done) {
 			RawInput r;
 			while (ui_next_raw(&r)) {
 			}
@@ -335,19 +357,38 @@ void mapper_run(const Config* cfg) {
 				RawInput r;
 				const Step* st = &steps[v.step];
 				while (!skip && ui_next_raw(&r)) {
+					char b[16];
 					if (r.kind == 'k') {
 						if (r.index == SDL_SCANCODE_ESCAPE || r.index == SDL_SCANCODE_AC_BACK) { /* (Android's BACK) */
-							cancelled = finished = true;
+							/* keys: the ones set so far are kept (BACK is where a keypad's
+							 * Home would be); nothing set yet, or a controller: cancelled */
+							bool any = false;
+							for (int i = 0; i < v.step; ++i) any |= bind[i][0] != 0;
+							if (keys && any) {
+								fprintf(stderr, "button mapper: %s, the rest skipped (BACK)\n", st->key);
+								v.step = N_STEPS;
+							} else {
+								cancelled = finished = true;
+							}
 							break;
 						}
-						v.note = "That one comes as a keyboard key here: it can't be mapped. Tap to skip.";
-						continue;
+						if (locked >= 0) {
+							v.note = N_("That's a keyboard key, and this is setting a controller's buttons. Tap to skip.");
+							continue;
+						}
+						if (st->stick) {
+							v.note = N_("Push the stick: keys don't count for this one.");
+							continue;
+						}
+						keys = v.keys = true;
+						snprintf(b, sizeof(b), "k%d", r.index);
+					} else {
+						if (keys) continue; /* (setting keys: a controller can be set on its own run) */
+						if (locked >= 0 && r.which != locked) continue;
+						binding(st, &r, b, sizeof(b));
 					}
-					if (locked >= 0 && r.which != locked) continue;
-					char b[16];
-					binding(st, &r, b, sizeof(b));
 					if (!b[0]) {
-						if (st->stick && r.kind != 'a') v.note = "Push the stick: buttons don't count for this one.";
+						if (st->stick && r.kind != 'a') v.note = N_("Push the stick: buttons don't count for this one.");
 						continue;
 					}
 					int dup = -1;
@@ -355,19 +396,20 @@ void mapper_run(const Config* cfg) {
 						if (!strcmp(bind[i], b)) dup = i;
 					}
 					if (dup >= 0) {
-						snprintf(v.noteBuf, sizeof(v.noteBuf), "That one is already %s. Press another, or tap to skip.", steps[dup].title);
+						snprintf(v.noteBuf, sizeof(v.noteBuf), tr("That one is already %s. Press another, or tap to skip."), steps[dup].title);
 						v.note = v.noteBuf;
 						continue;
 					}
-					locked = r.which;
+					if (r.kind != 'k') locked = r.which;
 					snprintf(bind[v.step], sizeof(bind[v.step]), "%s", b);
 					fprintf(stderr, "button mapper: %s = %s\n", st->key, b);
 					break;
 				}
-				if (bind[v.step][0] || skip) {
+				if (v.step < N_STEPS && (bind[v.step][0] || skip)) {
 					if (skip) fprintf(stderr, "button mapper: %s skipped\n", st->key);
 					v.note = NULL;
 					++v.step;
+					while (keys && v.step < N_STEPS && steps[v.step].stick) ++v.step; /* (pushing a stick: no key for that; L3 / R3 are buttons, so keys can be them) */
 					waitRelease = true;
 					releasedAt = 0;
 				}
@@ -394,10 +436,36 @@ void mapper_run(const Config* cfg) {
 				releasedAt = 0;
 				int n = 0;
 				for (int i = 0; i < N_STEPS; ++i) n += bind[i][0] != 0;
+				if (keys && n) {
+					char device[300], comment[400], path[600];
+					describe_device(device, sizeof(device));
+					time_t t = time(NULL);
+					char date[16];
+					strftime(date, sizeof(date), "%Y-%m-%d", localtime(&t));
+					snprintf(comment, sizeof(comment), "Keys on %s; GBA DS %s button mapper, %s", device, GBADS_VERSION, date);
+					ui_key_file(path, sizeof(path));
+					v.saved = save_keys(path, comment, bind, N_STEPS);
+					ui_load_keys();
+					fprintf(stderr, "button mapper: keys (%s)\n", comment);
+					for (int i = 0; i < N_STEPS; ++i) {
+						if (bind[i][0]) fprintf(stderr, "  %s = %s\n", steps[i].key, bind[i] + 1);
+					}
+					if (v.saved) {
+						snprintf(v.doneText, sizeof(v.doneText),
+						         trn("%d key set, kept in keys.txt beside GBA DS's save states. "
+						             "It's in gba-ds.log too: send it in to have it built into GBA DS for this device.",
+						             "%d keys set, kept in keys.txt beside GBA DS's save states. "
+						             "They're in gba-ds.log too: send them in to have them built into GBA DS for this device.", n),
+						         n);
+					} else {
+						snprintf(v.doneText, sizeof(v.doneText), tr("Set for now, but %s couldn't be written."), path);
+					}
+					continue;
+				}
 				SDL_Joystick* j = joy_of(locked);
 				if (!n || !j) {
 					v.nothing = true;
-					snprintf(v.doneText, sizeof(v.doneText), "Every button was skipped, so nothing changed.");
+					snprintf(v.doneText, sizeof(v.doneText), tr("Every button was skipped, so nothing changed."));
 					continue;
 				}
 				char guid[64], name[128];
@@ -426,17 +494,17 @@ void mapper_run(const Config* cfg) {
 				fprintf(stderr, "button mapping (%s):\n%s\n", comment, line);
 				if (v.saved) {
 					snprintf(v.doneText, sizeof(v.doneText),
-					         "%d of %d set for %s, kept in controllers.txt beside GBA DS's save states. "
-					         "The line for it is in gba-ds.log too: send it in to have it built into GBA DS for this device.",
+					         tr("%d of %d set for %s, kept in controllers.txt beside GBA DS's save states. "
+					         "The line for it is in gba-ds.log too: send it in to have it built into GBA DS for this device."),
 					         n, N_STEPS, name);
 				} else {
-					snprintf(v.doneText, sizeof(v.doneText), "Set for now, but %s couldn't be written.", path);
+					snprintf(v.doneText, sizeof(v.doneText), tr("Set for now, but %s couldn't be written."), path);
 				}
 			}
 		}
 
 		ui_clear();
-		for (int s = 0; s < nScreens; ++s) draw(s, &v, touch);
+		draw(ui_touch_screen(), &v, touch); /* (on the menu's screen only, as Settings is) */
 		ui_present();
 		SDL_Delay(15);
 	}

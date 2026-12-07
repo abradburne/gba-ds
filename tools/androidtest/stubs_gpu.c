@@ -10,7 +10,14 @@ void glReadPixels(int, int, int, int, unsigned, unsigned, void*);
 #include <stdlib.h>
 void android_init_log(void) {}
 const char* android_home(void) { return getenv("GBADS_HOME"); }
-void android_config_defaults(Config* c) { (void) c; }
+/* the folders android.c's defaults put in the GBA DS folder (GBADS_HOME), without the README files */
+void android_config_defaults(Config* c) {
+	const char* home = android_home();
+	if (!home) return;
+	snprintf(c->screenshotDir, sizeof(c->screenshotDir), "%s/screenshots", home);
+	snprintf(c->cheatDir, sizeof(c->cheatDir), "%s/cheats", home);
+	snprintf(c->patchDir, sizeof(c->patchDir), "%s/patches", home);
+}
 static int pickAsked;
 bool android_pick_folder(void) { pickAsked = 1; return true; }
 int android_take_picked_folder(char* o, size_t n) {
@@ -21,6 +28,7 @@ int android_take_picked_folder(char* o, size_t n) {
 }
 bool android_second_size(int* w, int* h) {
 	*w = 1024, *h = 768;
+	if (getenv("STUB_SECOND") && !strcmp(getenv("STUB_SECOND"), "none")) return false; /* one display (Surface Duo) */
 	if (getenv("STUB_SECOND")) sscanf(getenv("STUB_SECOND"), "%dx%d", w, h);
 	return true;
 }
@@ -60,3 +68,6 @@ void android_second_restore(void) { if (onPb) { eglMakeCurrent(sd, sdraw, sread,
 void android_second_log_timing(int frames) { fprintf(stderr, "stub: %d switches to the second surface, %d back\n", switches, restores); switches = restores = 0; }
 void android_perf_init(int64_t t) { (void) t; }
 void android_perf_report(int64_t w) { (void) w; }
+/* Settings > Performance on Android (android.c): the stand-in logs the change */
+bool clocks_available(void) { return true; }
+void clocks_set(bool max) { fprintf(stderr, "performance: %s\n", max ? "set to max" : "left to the system"); }

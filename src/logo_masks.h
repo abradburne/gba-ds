@@ -39,5 +39,23 @@ extern const LogoMask logoMaskNFO, logoMaskNFOP;
 extern const LogoMask logoMaskGT3, logoMaskGT3J;
 /* Eragon (USA, Europe) */
 extern const LogoMask logoMaskER;
+/* Mario vs. Donkey Kong (USA, Europe), and Japan's */
+extern const LogoMask logoMaskMVDK, logoMaskMVDKJ;
+/* Baldur's Gate: Dark Alliance (USA, Europe) */
+extern const LogoMask logoMaskBGD;
+/* Rebelstar: Tactical Command (USA, Europe) */
+extern const LogoMask logoMaskRS;
+/* Shantae Advance: Risky Revolution (the 2024 cartridge) */
+extern const LogoMask logoMaskSAR;
+/* Cruis'n Velocity (USA, Europe) */
+extern const LogoMask logoMaskCRV;
+/* Car Battler Joe (USA), Gekitou! Car Battler Go!! (Japan) */
+extern const LogoMask logoMaskCBJ, logoMaskCBJJ;
+extern const LogoMask logoMaskMPTE, logoMaskMPTP, logoMaskMPTJ; /* Mario Power Tennis: the lettering, by BG1's hole over the title picture */
+/* Mega Man Battle Network 4: Red Sun and Blue Moon, each release's */
+extern const LogoMask logoMaskMMBN4WE, logoMaskMMBN4BE, logoMaskMMBN4WP, logoMaskMMBN4BP, logoMaskMMBN4WJ, logoMaskMMBN4BJ;
+
+/* MOTHER 1+2 (its title's lettering over its red) */
+extern const LogoMask logoMaskM12;
 
 #endif

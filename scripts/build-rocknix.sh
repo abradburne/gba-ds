@@ -37,6 +37,7 @@ if [ ! -d "$DEPS/mgba" ]; then
 	git clone https://github.com/mgba-emu/mgba.git "$DEPS/mgba"
 	git -C "$DEPS/mgba" checkout "$MGBA_COMMIT"
 fi
+mgba_patch "$DEPS/mgba"
 # a build dir configured the old way (LIBMGBA_ONLY) is started over
 if grep -q "^LIBMGBA_ONLY:UNINITIALIZED=ON" "$DEPS/mgba/build-aarch64/CMakeCache.txt" 2>/dev/null; then
 	rm -rf "$DEPS/mgba/build-aarch64"
@@ -59,6 +60,13 @@ make -C "$DEPS/SDL2/build-aarch64" -j"$(nproc)" install
 # (the Makefile's SIDE), and a game list of only that game's releases. The
 # game's name and codes come from docs/games/<slug>.md (its title and its
 # Releases row); GBADS_SIDE_NAME / GBADS_SIDE_CODES ("A2NE A2NP") override.
+# A topic branch (an issue's fix, shared code, any branch but dev that is not
+# a game's) has no rules file: GBADS_SIDE=<branch name, slashes made dashes>
+# builds it the same way, with every game in the list (no codes), the Ports
+# entry "GBA DS <slug> testing" (GBADS_SIDE_NAME overrides).
+# GBADS_LANG_ASK=1: the build asks the language on a first install (issue #92): the main session's
+# final dev build, and issue-92's own side build. Releases (no -dev in VERSION) ask without it;
+# other test builds don't. The output directory carries it, so the binary is built again.
 SIDE="${GBADS_SIDE:-}"
 SIDE_NAME="" SIDE_CODES=""
 if [ -n "$SIDE" ]; then
@@ -67,20 +75,36 @@ if [ -n "$SIDE" ]; then
 		exit 1
 	fi
 	RULES="docs/games/$SIDE.md"
+	if [ ! -f "$RULES" ] && [ -z "${GBADS_SIDE_CODES:-}" ]; then
+		# a topic branch, not a game's: every game stays in the list
+		SIDE_NAME="${GBADS_SIDE_NAME:-$SIDE}"
+		SIDE_CODES=""
+	else
 	SIDE_NAME="${GBADS_SIDE_NAME:-$(sed -n '1s/^# *//p' "$RULES" 2>/dev/null)}"
 	SIDE_CODES="${GBADS_SIDE_CODES:-$(grep -m1 '^| Releases |' "$RULES" 2>/dev/null | grep -o '`[A-Z0-9]\{4\}`' | tr -d '`' | tr '\n' ' ' | sed 's/ *$//')}"
 	if [ -z "$SIDE_NAME" ] || [ -z "$SIDE_CODES" ]; then
 		echo "GBADS_SIDE: $RULES needs its title (# Name) and a Releases row with the codes (\`A2NE\`), or set GBADS_SIDE_NAME and GBADS_SIDE_CODES" >&2
 		exit 1
 	fi
+	fi
 	# (no characters SD cards' file systems refuse: "Game: Subtitle" -> "Game - Subtitle")
 	SIDE_NAME="$(printf '%s' "$SIDE_NAME" | sed 's/ *: */ - /g; s#[/\\*?"<>|]##g')"
-	echo "side build: $SIDE, \"GBA DS $SIDE_NAME testing\", codes $SIDE_CODES"
+	echo "side build: $SIDE, \"GBA DS $SIDE_NAME testing\", codes ${SIDE_CODES:-(all games)}"
 fi
 
 # --- gba-ds ---------------------------------------------------------------
+# the widescreen patches the app offers (WS-6): a release's from main, a -dev
+# version's from dev, a side build's from its own branch
+WIDE_REF=main
+case "$(cat VERSION)" in *-dev*) WIDE_REF=dev ;; esac
+if [ -n "$SIDE" ]; then
+	BR="$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+	[ -n "$BR" ] && [ "$BR" != HEAD ] && WIDE_REF="$BR"
+fi
+echo "widescreen patches from: $WIDE_REF"
+BUILD_OUT=build/aarch64${SIDE:+-$SIDE}${GBADS_LANG_ASK:+-ask$GBADS_LANG_ASK}
 make CROSS="$CROSS" MGBA_SRC="$DEPS/mgba" MGBA_BUILD="$DEPS/mgba/build-aarch64" \
-	SDL_PREFIX="$DEPS/sdl-aarch64" OUT=build/aarch64${SIDE:+-$SIDE} OPTFLAGS="-O2 -mcpu=cortex-a55" SIDE="$SIDE" SIDE_CODES="$SIDE_CODES"
+	SDL_PREFIX="$DEPS/sdl-aarch64" OUT="$BUILD_OUT" OPTFLAGS="-O2 -mcpu=cortex-a55" SIDE="$SIDE" SIDE_CODES="$SIDE_CODES" LANG_ASK="${GBADS_LANG_ASK:-}" WIDE_REF="$WIDE_REF"
 
 # --- package ---------------------------------------------------------------
 VERSION=$(cat VERSION)
@@ -90,7 +114,7 @@ ZIP="gba-ds-v$VERSION${SIDE:+-$SIDE}-linux-aarch64.zip"
 PKG="$ROOT/build/pkg/$APP"
 rm -rf "$ROOT/build/pkg"
 mkdir -p "$PKG"
-"${CROSS}strip" -o "$PKG/gba-ds" build/aarch64${SIDE:+-$SIDE}/gba-ds
+"${CROSS}strip" -o "$PKG/gba-ds" "$BUILD_OUT/gba-ds"
 cp dist/launch.sh dist/es-play.sh dist/screens.sh dist/gba-ds.cfg dist/gamecontrollerdb.txt dist/banana-play.sh "$PKG/"
 mkdir -p "$PKG/logos"
 printf "Optional: your own logo images (<CODE>.png or .bmp) override the ones extracted from the games.\n" > "$PKG/logos/README.txt"
@@ -107,7 +131,13 @@ cp LICENSE "$PKG/licenses/GBA-DS-LICENSE.txt"
 cp "$DEPS/mgba/LICENSE" "$PKG/licenses/mGBA-LICENSE.txt"
 cp assets/fonts/Jost-OFL.txt "$PKG/licenses/Jost-OFL.txt"
 cp third_party/rcheevos/LICENSE "$PKG/licenses/rcheevos-LICENSE.txt"
-printf "GBA DS %s is free software under the GNU General Public License, version 3 only (GBA-DS-LICENSE.txt).\nIt statically links libmgba (c) Jeffrey Pfau, MPL-2.0.\nmGBA source: https://github.com/mgba-emu/mgba (commit %s)\nIts text is set in Jost (c) The Jost Project Authors, SIL Open Font License 1.1 (Jost-OFL.txt).\nRetroAchievements support: rcheevos (c) RetroAchievements, MIT (rcheevos-LICENSE.txt), %s.\nGBA DS source: https://github.com/kyannon/gba-ds\n" "$VERSION" "$MGBA_COMMIT" "$(tail -1 third_party/rcheevos/VERSION)" > "$PKG/licenses/README.txt"
+cp third_party/mgba-shaders/UPSCALERS-LICENSE.txt "$PKG/licenses/UPSCALERS-LICENSE.txt"
+cp third_party/libwebp/COPYING "$PKG/licenses/libwebp-COPYING.txt"
+cp third_party/libwebp/PATENTS "$PKG/licenses/libwebp-PATENTS.txt"
+cp third_party/rzstd/LICENSE.txt "$PKG/licenses/rzstd-LICENSE.txt"
+cp third_party/wayland/COPYING-wayland "$PKG/licenses/wayland-COPYING.txt"
+cp third_party/wayland/COPYING-wayland-protocols "$PKG/licenses/wayland-protocols-COPYING.txt"
+printf "GBA DS %s is free software under the GNU General Public License, version 3 only (GBA-DS-LICENSE.txt).\nIt statically links libmgba (c) Jeffrey Pfau, MPL-2.0.\nmGBA source: https://github.com/mgba-emu/mgba (commit %s), with GBA DS's speed patches (MPL-2.0, by cmyksoda) in third_party/mgba-patches of GBA DS's source.\nIts text is set in Jost (c) The Jost Project Authors, SIL Open Font License 1.1 (Jost-OFL.txt).\nRetroAchievements support: rcheevos (c) RetroAchievements, MIT (rcheevos-LICENSE.txt), %s.\nWebP images: libwebp (c) Google Inc., BSD 3-clause (libwebp-COPYING.txt, libwebp-PATENTS.txt), v1.6.0.\nRetroArch save states (zstd): the rzstd decoder from libretro-common (c) The RetroArch team, MIT (rzstd-LICENSE.txt).\nUpscaling filters (hq2x, MMPX, xBR-lv2, xBR-lv3, OmniScale): mGBA's shaders by Hyllian, Lior Halphon, and Morgan McGuire & Mara Gagiu, MIT (UPSCALERS-LICENSE.txt).\nThe second screen on a leased panel (Armada's Game Mode): Wayland's client headers and the drm-lease protocol, MIT (wayland-COPYING.txt, wayland-protocols-COPYING.txt), and a port of Azahar-Enhanced's DRM lease client, GPLv2 or later (https://github.com/virtudude/azahar).\nGBA DS source: https://github.com/kyannon/gba-ds\n" "$VERSION" "$MGBA_COMMIT" "$(tail -1 third_party/rcheevos/VERSION)" > "$PKG/licenses/README.txt"
 sed "s#/gba-ds/#/$APP/#g; s#gba-ds-error.log#$APP-error.log#" "dist/GBA DS.sh" > "$ROOT/build/pkg/$ENTRY.sh"
 # EmulationStation artwork for the Ports entry
 mkdir -p "$ROOT/build/pkg/images"
@@ -126,6 +156,22 @@ if [[ $VERSION == *-dev ]]; then
 	else
 		echo "web build failed (build/web.log): the zip has no web/gba-ds.wasm"
 	fi
+fi
+# The final dev build before a release carries test save states for the new
+# games (tools/make_device_states.py makes the folder): GBADS_DEVICE_STATES=DIR
+# copies its files into states/ (dev versions only; CLAUDE.md, "Final dev build").
+if [ -n "${GBADS_DEVICE_STATES:-}" ]; then
+	if [[ $VERSION != *-dev ]]; then
+		echo "GBADS_DEVICE_STATES: test states go only into -dev builds (VERSION is $VERSION)" >&2
+		exit 1
+	fi
+	if ! ls "$GBADS_DEVICE_STATES"/*.state > /dev/null 2>&1; then
+		echo "GBADS_DEVICE_STATES: no .state files in $GBADS_DEVICE_STATES (run tools/make_device_states.py)" >&2
+		exit 1
+	fi
+	mkdir -p "$PKG/states"
+	cp "$GBADS_DEVICE_STATES"/*.state "$GBADS_DEVICE_STATES"/TEST-STATES.txt "$PKG/states/"
+	echo "test states: $(ls "$PKG/states"/*.state | wc -l) in states/"
 fi
 chmod +x "$PKG"/*.sh "$PKG/gba-ds" "$ROOT/build/pkg/$ENTRY.sh"
 if [ -n "$SIDE" ]; then
