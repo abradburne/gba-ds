@@ -26,6 +26,9 @@ const uint8_t* nibmenu_render_saving(const uint8_t* game, int gw, int gh, bool r
 	return (void) game, (void) gw, (void) gh, (void) resume, *w = *h = 0, NULL;
 }
 void nibmenu_message(const char* text) { (void) text; }
+static int stubSlot;
+void nibmenu_set_slot(int slot) { stubSlot = slot; }
+int nibmenu_slot(void) { return stubSlot; }
 
 #else
 
