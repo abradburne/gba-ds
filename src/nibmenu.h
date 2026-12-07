@@ -69,11 +69,12 @@ bool nibmenu_dirty(void); /* drawn again only when something changed */
 NibMenuResult nibmenu_keys(const bool pressed[10], const bool held[10], uint32_t ms);
 /* A finger down on the touchscreen at (x, y) in screen units (1024 x 768). */
 NibMenuResult nibmenu_touch(float x, float y);
-/* The touchscreen's picture and the other screen's (`game`: the frame on
- * screen, 240 x 160, bytes R, G, B, X): RGBA, valid until the next call. */
+/* The touchscreen's picture and the other screen's: RGBA, valid until the next call. */
 const uint8_t* nibmenu_render(int* w, int* h);
-const uint8_t* nibmenu_render_top(const uint32_t* game, int* w, int* h);
-const uint8_t* nibmenu_render_saving(const uint32_t* game, bool resume, int* w, int* h);
+/* `game`: the paused game as the top screen shows it, RGBA, `gw` x `gh` (the whole screen, the
+ * picture where the game screen draws it, so it keeps its size), or NULL. */
+const uint8_t* nibmenu_render_top(const uint8_t* game, int gw, int gh, int* w, int* h);
+const uint8_t* nibmenu_render_saving(const uint8_t* game, int gw, int gh, bool resume, int* w, int* h);
 /* A short line in the hint's place for a few seconds ("Saved to slot 3"). */
 void nibmenu_message(const char* text);
 /* The slot Save state and Load state go to: GBA DS's own menu's, kept the same. */

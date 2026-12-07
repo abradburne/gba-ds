@@ -6792,13 +6792,44 @@ static void nib_draw_picture(int scr, int which, const uint8_t* rgba, int w, int
 	SDL_RenderFillRect(ren, &r);
 	SDL_RenderCopy(ren, *t, NULL, &dst);
 }
+/* The paused game for nibOS's menu: a picture of the whole of screen `scr` with the game where
+ * the game screen draws it, at the same size (nibkit scales what it's given to fill the screen:
+ * the frame alone came out bigger than the game, its pixels uneven). RGBA; NULL for none. */
+static uint8_t* nibCanvas;
+static const uint8_t* nib_paused_picture(int scr, int* cw, int* ch) {
+	const uint32_t* fb = lastShown ? lastShown : emu_fb(&emu);
+	if (!fb || scr < 0 || scr >= nScreens) return NULL;
+	int w = screens[scr].rect.w, h = screens[scr].rect.h;
+	if (w <= 0 || h <= 0) return NULL;
+	uint8_t* c = realloc(nibCanvas, (size_t) w * h * 4);
+	if (!c) return NULL;
+	nibCanvas = c;
+	for (size_t i = 0; i < (size_t) w * h; ++i) c[i * 4] = c[i * 4 + 1] = c[i * 4 + 2] = 0, c[i * 4 + 3] = 255;
+	int bytes, tw = game_tex_w(), th = game_tex_h();
+	const uint8_t* src = (const uint8_t*) game_tex_px(fb, GBA_W, &bytes); /* (bytes R, G, B, X) */
+	int gs = game_screen();
+	SDL_Rect d = ui_image_rect(gs >= 0 && gs < nScreens ? gs : scr, tw, th, game_scale());
+	if (d.w > 0 && d.h > 0) {
+		for (int y = d.y < 0 ? 0 : d.y; y < d.y + d.h && y < h; ++y) {
+			const uint8_t* row = src + (size_t) ((long) (y - d.y) * th / d.h) * bytes;
+			uint8_t* out = c + ((size_t) y * w) * 4;
+			for (int x = d.x < 0 ? 0 : d.x; x < d.x + d.w && x < w; ++x) {
+				memcpy(out + (size_t) x * 4, row + (size_t) ((long) (x - d.x) * tw / d.w) * 4, 3);
+			}
+		}
+	}
+	*cw = w, *ch = h;
+	return c;
+}
 static void nib_draw(void) {
 	int ts = ui_touch_screen(), other = ui_other_screen();
 	int w, h;
 	const uint8_t* bottom = nibmenu_render(&w, &h);
 	nib_draw_picture(ts, 0, bottom, w, h);
 	if (other != ts) {
-		const uint8_t* top = nibmenu_render_top(lastShown ? lastShown : emu_fb(&emu), &w, &h);
+		int cw = 0, chh = 0;
+		const uint8_t* pic = nib_paused_picture(other, &cw, &chh);
+		const uint8_t* top = nibmenu_render_top(pic, cw, chh, &w, &h);
 		nib_draw_picture(other, 1, top, w, h);
 	}
 }
@@ -6806,7 +6837,9 @@ static void nib_draw_saving(bool resume) {
 	int scr = ui_other_screen();
 	if (scr < 0 || scr >= nScreens) scr = 0;
 	int w = 0, h = 0;
-	const uint8_t* top = nibmenu_render_saving(lastShown ? lastShown : emu_fb(&emu), resume, &w, &h);
+	int cw = 0, chh = 0;
+	const uint8_t* pic = nib_paused_picture(scr, &cw, &chh);
+	const uint8_t* top = nibmenu_render_saving(pic, cw, chh, resume, &w, &h);
 	if (!top) return;
 	nib_draw_picture(scr, 1, top, w, h);
 	SDL_RenderPresent(views[screens[scr].view].ren);
@@ -6861,6 +6894,7 @@ static bool nib_act(NibMenuResult r, enum GameExit* exitTo) {
 	return false;
 }
 static void nib_textures_free(void) {
+	free(nibCanvas), nibCanvas = NULL;
 	for (int v = 0; v < 2; ++v)
 		for (int k = 0; k < 2; ++k)
 			if (nibTex[v][k]) SDL_DestroyTexture(nibTex[v][k]), nibTex[v][k] = NULL;
